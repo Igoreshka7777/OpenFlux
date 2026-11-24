@@ -29,6 +29,43 @@ struct IOSUpdateView: View {
     @ObservedObject private var monitor = IOSUpdateMonitor.shared
     @State private var checking = false
     @State private var openingInstall = false
+    @State private var preparationMessage = ""
+    @State private var preparationFailed = false
+    @State private var updateTask: Task<Void, Never>?
+
+    private func prepareUpdate() {
+        guard !openingInstall else { return }
+        openingInstall = true
+        preparationFailed = false
+        preparationMessage = "Подготавливаем обновление для вашего iPhone…"
+        updateTask = Task { @MainActor in
+            defer { openingInstall = false }
+            let personal = IOSUpdateAPI.installationURL(Bundle.main.object(forInfoDictionaryKey: "OpenFluxUpdateURL") as? String)
+            guard personal.path.hasPrefix("/ios/update/") else {
+                preparationMessage = "У этой установки нет привязки к сертификату. Откройте кабинет для подготовки версии вашего iPhone."
+                preparationFailed = true
+                return
+            }
+            let deadline = Date().addingTimeInterval(180)
+            while !Task.isCancelled && Date() < deadline {
+                if let install = await IOSUpdateAPI.readyInstallationURL(personal) {
+                    guard !Task.isCancelled else { return }
+                    TunnelManager.shared.rememberConnectionForUpdate()
+                    let opened = await UIApplication.shared.open(install, options: [:])
+                    preparationFailed = !opened
+                    preparationMessage = opened
+                        ? "Подтвердите установку в окне iOS. Система загрузит и установит обновление."
+                        : "Не удалось открыть установщик iOS. Попробуйте ещё раз или откройте кабинет."
+                    return
+                }
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            }
+            if !Task.isCancelled {
+                preparationFailed = true
+                preparationMessage = "Обновление пока не готово или сервер недоступен. Повторите проверку позже; повторная покупка сертификата не требуется."
+            }
+        }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -42,17 +79,27 @@ struct IOSUpdateView: View {
                         Text(monitor.policy?.message ?? "Доступно обновление OpenFlux.").foregroundColor(OpenFluxStyle.muted)
                         Text("Сервер подготовит новую версию с вашим сохранённым сертификатом. Повторная регистрация и покупка сертификата не нужны.").font(.subheadline).foregroundColor(OpenFluxStyle.muted)
                         Button {
-                            openingInstall = true
-                            Task { @MainActor in
-                                defer { openingInstall = false }
-                                let page = IOSUpdateAPI.cabinetURL(Bundle.main.object(forInfoDictionaryKey: "OpenFluxUpdateURL") as? String)
-                                TunnelManager.shared.rememberConnectionForUpdate()
-                                await UIApplication.shared.open(page, options: [:])
-                            }
+                            prepareUpdate()
                         } label: {
-                            Text(openingInstall ? "Открываем кабинет…" : "Обновить через кабинет →").font(.headline).frame(maxWidth: .infinity).padding(18)
+                            Text(openingInstall ? "Подготавливаем обновление…" : "Обновить приложение").font(.headline).frame(maxWidth: .infinity).padding(18)
                                 .background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 14))
                         }.disabled(openingInstall)
+                        if !preparationMessage.isEmpty {
+                            Text(preparationMessage).font(.subheadline).foregroundColor(OpenFluxStyle.muted)
+                        }
+                        if openingInstall {
+                            ProgressView().tint(OpenFluxStyle.orange)
+                            Button("Отменить ожидание") {
+                                updateTask?.cancel()
+                                preparationMessage = "Ожидание отменено. Можно повторить позже."
+                            }.foregroundColor(OpenFluxStyle.muted)
+                        }
+                        if preparationFailed {
+                            Button("Открыть личный кабинет") {
+                                let page = IOSUpdateAPI.cabinetURL(Bundle.main.object(forInfoDictionaryKey: "OpenFluxUpdateURL") as? String)
+                                UIApplication.shared.open(page)
+                            }.foregroundColor(OpenFluxStyle.orange)
+                        }
                         if !monitor.required {
                             Button("Позже") { monitor.deferOptional() }
                                 .font(.headline).frame(maxWidth: .infinity).padding(16)
@@ -62,7 +109,7 @@ struct IOSUpdateView: View {
                                 .font(.subheadline).frame(maxWidth: .infinity).padding(12)
                                 .foregroundColor(OpenFluxStyle.muted).disabled(openingInstall)
                         }
-                        Text("В личном кабинете нажмите установку для iPhone. Если ваш сертификат и файл готовы, начнётся установка с подтверждением iOS. Приложение удалять не нужно.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
+                        Text("Дождитесь подготовки и подтвердите установку в системном окне iOS. Вручную скачивать или открывать IPA не нужно. Приложение удалять не нужно.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
                         Text("Во время подготовки OpenFlux сохраняет VPN-соединение. При установке iOS может его прервать. После обновления откройте OpenFlux — приложение попробует восстановить ранее включённый VPN.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
                     }
                 }
@@ -73,5 +120,6 @@ struct IOSUpdateView: View {
                 Link("Связаться с администратором ↗", destination: URL(string: "https://t.me/Igorekk777")!).foregroundColor(OpenFluxStyle.muted)
             }.padding(24)
         }.foregroundColor(.white).background(OpenFluxStyle.background.ignoresSafeArea()).interactiveDismissDisabled(monitor.required || openingInstall)
+        .onDisappear { updateTask?.cancel() }
     }
 }
