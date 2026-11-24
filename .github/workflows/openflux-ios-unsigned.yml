@@ -2,7 +2,7 @@ name: OpenFlux iOS unsigned
 
 on:
   push:
-    branches: [codex/participant-update-495]
+    branches: [codex/version-sync-496]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'
@@ -106,19 +106,22 @@ jobs:
             CODE_SIGN_IDENTITY='' \
             build 2>&1 | tee build_output/xcodebuild.log
       - name: Package unsigned IPA
+        id: package
         run: |
           set -euo pipefail
           APP=build_output/DerivedData/Build/Products/Release-iphoneos/VKTurnProxy.app
           test -d "$APP/PlugIns/PacketTunnel.appex"
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Info.plist")
+          MARKETING=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")
+          echo "artifact=OpenFlux-iOS-${MARKETING}-build${VERSION}-unsigned" >> "$GITHUB_OUTPUT"
           mkdir -p build_output/package/Payload
           ditto "$APP" build_output/package/Payload/OpenFlux.app
-          (cd build_output/package && ditto -c -k --keepParent Payload "../OpenFlux-iOS-${VERSION}-unsigned.ipa")
+          (cd build_output/package && ditto -c -k --keepParent Payload "../OpenFlux-iOS-${MARKETING}-build${VERSION}-unsigned.ipa")
           shasum -a 256 build_output/OpenFlux-iOS-*-unsigned.ipa > build_output/SHA256SUMS.txt
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: OpenFlux-iOS-495-unsigned
+          name: ${{ steps.package.outputs.artifact }}
           path: |
             openflux-ios/build_output/OpenFlux-iOS-*-unsigned.ipa
             openflux-ios/build_output/SHA256SUMS.txt
@@ -128,7 +131,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OpenFlux-iOS-495-build-log
+          name: OpenFlux-iOS-build-log-${{ github.run_number }}
           path: openflux-ios/build_output/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7

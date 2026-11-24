@@ -115,7 +115,7 @@ struct LiquidDiagnosticsView: View {
                 LiquidPanel { Toggle("Группа ВКонтакте",isOn:$community) }
                 NavigationLink(destination:LiquidJournalView()){LiquidPanel{HStack{Label("Журнал приложения",systemImage:"doc.text");Spacer();Image(systemName:"chevron.right")}}}.buttonStyle(.plain)
                 LiquidCabinetButton()
-                Text("OpenFlux 2.0 · 484").font(.caption).foregroundColor(OpenFluxStyle.muted).padding(.vertical,12)
+                Text(OpenFluxAppVersion.display).font(.caption).foregroundColor(OpenFluxStyle.muted).padding(.vertical,12)
             }.padding(.horizontal,20)
         }.background(OpenFluxBackdrop()).foregroundColor(LiquidTheme.text).tint(OpenFluxStyle.orange).navigationBarHidden(true)
             .onAppear {link=UserDefaults.standard.string(forKey:"openFluxConnectionLink") ?? ""}
@@ -196,7 +196,7 @@ struct LiquidSettingsView:View {
                 NavigationLink(destination:LiquidSection(kind:"Приложения")){row("Приложения","square.grid.2x2")}
                 LiquidPanel {
                     Label("О приложении",systemImage:"info.circle")
-                    Text("OpenFlux 2.0 · 484").font(.caption).foregroundColor(OpenFluxStyle.muted)
+                    Text(OpenFluxAppVersion.display).font(.caption).foregroundColor(OpenFluxStyle.muted)
                 }
                 LiquidCabinetButton()
             }.padding(.horizontal,20).padding(.top,12).padding(.bottom,16)
