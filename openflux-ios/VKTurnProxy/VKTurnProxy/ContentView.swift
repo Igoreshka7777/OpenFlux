@@ -101,8 +101,10 @@ struct ContentView: View {
                         NavigationLink(destination: SettingsView()) {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 21))
-                                .foregroundColor(openFluxMuted)
+                                .foregroundColor(OpenFluxStyle.orange)
                                 .frame(width: 44, height: 44)
+                                .background(Color(red: 0.13, green: 0.10, blue: 0.08), in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(OpenFluxStyle.orange.opacity(0.55), lineWidth: 1))
                         }
                         .accessibilityLabel("Настройки")
                     }
@@ -985,6 +987,10 @@ struct SettingsView: View {
                     Spacer()
                 }
                 .padding(.top, 16)
+
+                Text(OpenFluxAppVersion.display)
+                    .font(.system(size: 13))
+                    .foregroundColor(OpenFluxStyle.muted)
 
                 ReferralView(password: store.activeServer.useCsqtt ? store.activeServer.csqttPassword : "").id(store.activeServer.csqttPassword)
 
