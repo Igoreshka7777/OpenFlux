@@ -58,3 +58,13 @@ let newPersonal = personal.replacingOccurrences(of: "openfluxvpn.ru", with: "ope
 check(IOSUpdateAPI.installationURL(newPersonal).absoluteString == newPersonal, "New domain personal update")
 check(IOSUpdateAPI.cabinetURL(newPersonal).absoluteString == "https://open-flux.ru/ios/account/" + String(repeating: "a", count: 43), "New domain retains device")
 check(IOSUpdateAPI.validatedInstallURL(installLink(manifest.replacingOccurrences(of: "openfluxvpn.ru", with: "open-flux.ru"))) != nil, "New domain manifest")
+
+let promptSuite = "OpenFlux.prompt-tests." + UUID().uuidString
+let promptDefaults = UserDefaults(suiteName: promptSuite)!
+check(!IOSUpdatePromptPreference.disabled(defaults: promptDefaults), "Prompts enabled by default")
+IOSUpdatePromptPreference.disable(defaults: promptDefaults)
+check(IOSUpdatePromptPreference.disabled(defaults: UserDefaults(suiteName: promptSuite)!), "Preference survives a fresh defaults instance")
+check(!IOSUpdatePromptPreference.shouldShow(required: false, available: true, deferred: false, disabled: true), "Disable optional prompts")
+check(IOSUpdatePromptPreference.shouldShow(required: true, available: true, deferred: true, disabled: true), "Required update remains visible")
+promptDefaults.removePersistentDomain(forName: promptSuite)
+print("Persistent update prompt checks passed")

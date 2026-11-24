@@ -97,6 +97,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundColor(.white)
                         Spacer()
+                        OpenFluxAccountButton()
                         NavigationLink(destination: SettingsView()) {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 21))

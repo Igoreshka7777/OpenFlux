@@ -7,7 +7,17 @@ final class IOSUpdateMonitor: ObservableObject {
     @Published private(set) var policy = IOSUpdateAPI.cached
     @Published private(set) var deferredBuild = 0
     var required: Bool { policy?.required(for: IOSUpdateAPI.build) == true }
-    var showUpdate: Bool { required || (policy?.available(for: IOSUpdateAPI.build) == true && policy?.latestBuild != deferredBuild) }
+    @Published private(set) var promptsDisabled = IOSUpdatePromptPreference.disabled()
+    var showUpdate: Bool {
+        IOSUpdatePromptPreference.shouldShow(required: required,
+            available: policy?.available(for: IOSUpdateAPI.build) == true,
+            deferred: policy?.latestBuild == deferredBuild, disabled: promptsDisabled)
+    }
+    func disableOptionalPrompts() {
+        guard !required else { return }
+        IOSUpdatePromptPreference.disable()
+        promptsDisabled = true
+    }
     func refresh() async {
         policy = await IOSUpdateAPI.fetch(force: true)
         // Keep the VPN available while the user downloads the update.
@@ -48,6 +58,9 @@ struct IOSUpdateView: View {
                                 .font(.headline).frame(maxWidth: .infinity).padding(16)
                                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                                 .foregroundColor(.white).disabled(openingInstall)
+                            Button("Никогда не показывать") { monitor.disableOptionalPrompts() }
+                                .font(.subheadline).frame(maxWidth: .infinity).padding(12)
+                                .foregroundColor(OpenFluxStyle.muted).disabled(openingInstall)
                         }
                         Text("В личном кабинете нажмите установку для iPhone. Если ваш сертификат и файл готовы, начнётся установка с подтверждением iOS. Приложение удалять не нужно.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
                         Text("Во время подготовки OpenFlux сохраняет VPN-соединение. При установке iOS может его прервать. После обновления откройте OpenFlux — приложение попробует восстановить ранее включённый VPN.").font(.footnote).foregroundColor(OpenFluxStyle.muted)

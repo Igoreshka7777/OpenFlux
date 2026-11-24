@@ -124,3 +124,13 @@ enum IOSUpdateAPI {
         } catch { return cached }
     }
 }
+
+// This preference hides optional reminders across releases and app restarts.
+enum IOSUpdatePromptPreference {
+    private static let key = "openflux-update-prompts-disabled"
+    static func disabled(defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: key) }
+    static func disable(defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
+    static func shouldShow(required: Bool, available: Bool, deferred: Bool, disabled: Bool) -> Bool {
+        required || (available && !deferred && !disabled)
+    }
+}
