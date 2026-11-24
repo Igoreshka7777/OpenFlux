@@ -445,6 +445,12 @@ struct OpenFluxAccessPortal: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { decisionHandler(.cancel); return }
+            if action.targetFrame?.isMainFrame != false,
+               let install = IOSUpdateAPI.validatedInstallURL(url.absoluteString) {
+                decisionHandler(.cancel)
+                UIApplication.shared.open(install)
+                return
+            }
             if url.scheme == "csqtt" {
                 decisionHandler(.cancel)
                 onLinkOpened(url.absoluteString)

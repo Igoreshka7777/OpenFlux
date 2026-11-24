@@ -94,6 +94,58 @@ enum IOSUpdateAPI {
         else { return nil }
         return parts.url
     }
+    struct NativeUpdateStatus: Decodable {
+        let ready: Bool
+        let version: String
+        let install_url: String?
+        let state: String?
+        let attention: Bool?
+        var installation: URL? {
+            guard ready, let number = Int(version), number > IOSUpdateAPI.build,
+                  number >= (IOSUpdateAPI.cached?.latestBuild ?? 0) else { return nil }
+            return IOSUpdateAPI.validatedInstallURL(install_url)
+        }
+    }
+    enum AccountUpdateError: LocalizedError {
+        case binding, authentication, server
+        var errorDescription: String? {
+            switch self {
+            case .binding: return "Привяжите этот iPhone к текущей подписке через значок личного кабинета."
+            case .authentication: return "Ссылка подключения не найдена. Проверьте её в настройках."
+            case .server: return "Не удалось проверить кабинет. Проверьте интернет и повторите."
+            }
+        }
+    }
+    static func authorizeDeviceUpdate(password: String, personalURL: URL) async throws -> String {
+        guard !password.isEmpty, password.utf8.count <= 2048,
+              !password.contains("\r"), !password.contains("\n"),
+              installationURL(personalURL.absoluteString) == personalURL,
+              personalURL.path.hasPrefix("/ios/update/") else { throw AccountUpdateError.binding }
+        var request = URLRequest(url: URL(string: "https://open-flux.ru/api/client/ios/update")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["device_token": personalURL.lastPathComponent])
+        let (data,response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode
+        if code == 409 || code == 403 { throw AccountUpdateError.binding }
+        if code == 401 { throw AccountUpdateError.authentication }
+        struct Ticket: Decodable { let handoff: String }
+        guard code == 200, data.count < 16384, let ticket = try? JSONDecoder().decode(Ticket.self, from: data),
+              !ticket.handoff.isEmpty, ticket.handoff.count <= 4096 else { throw AccountUpdateError.server }
+        return ticket.handoff
+    }
+    static func nativeUpdateStatus(handoff: String) async throws -> NativeUpdateStatus {
+        var request = URLRequest(url: URL(string: "https://open-flux.ru/ios/native-update/status")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["handoff": handoff])
+        let (data,response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 16384 else { throw AccountUpdateError.server }
+        return try JSONDecoder().decode(NativeUpdateStatus.self, from: data)
+    }
     static func readyInstallationURL(_ personalURL: URL) async -> URL? {
         guard installationURL(personalURL.absoluteString) == personalURL,
               personalURL.path.hasPrefix("/ios/update/") else { return nil }

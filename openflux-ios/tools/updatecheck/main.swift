@@ -68,3 +68,12 @@ check(!IOSUpdatePromptPreference.shouldShow(required: false, available: true, de
 check(IOSUpdatePromptPreference.shouldShow(required: true, available: true, deferred: true, disabled: true), "Required update remains visible")
 promptDefaults.removePersistentDomain(forName: promptSuite)
 print("Persistent update prompt checks passed")
+
+let nativeReady = IOSUpdateAPI.NativeUpdateStatus(ready: true, version: "999999", install_url: installLink(manifest), state: "valid", attention: false)
+check(nativeReady.installation != nil, "Authorized native update accepts verified manifest")
+for status in [
+    IOSUpdateAPI.NativeUpdateStatus(ready: false, version: "999999", install_url: installLink(manifest), state: "renewing", attention: false),
+    IOSUpdateAPI.NativeUpdateStatus(ready: true, version: "0", install_url: installLink(manifest), state: "valid", attention: false),
+    IOSUpdateAPI.NativeUpdateStatus(ready: true, version: "999999", install_url: "https://evil.example/app.ipa", state: "valid", attention: false)
+] { check(status.installation == nil, "Reject pending, old or untrusted native install") }
+print("Participant update installation checks passed")

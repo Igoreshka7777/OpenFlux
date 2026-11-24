@@ -27,6 +27,8 @@ final class IOSUpdateMonitor: ObservableObject {
 
 struct IOSUpdateView: View {
     @ObservedObject private var monitor = IOSUpdateMonitor.shared
+    @State private var accountVisible = false
+    @State private var accountPassword = ""
     @State private var checking = false
     @State private var openingInstall = false
     @State private var preparationMessage = ""
@@ -46,17 +48,44 @@ struct IOSUpdateView: View {
                 preparationFailed = true
                 return
             }
+            let server = ServerStore.shared.activeServer
+            let password = server.useCsqtt ? server.csqttPassword : ""
+            let handoff: String
+            do {
+                handoff = try await IOSUpdateAPI.authorizeDeviceUpdate(password: password, personalURL: personal)
+            } catch {
+                preparationFailed = true
+                preparationMessage = (error as? IOSUpdateAPI.AccountUpdateError)?.errorDescription
+                    ?? "Не удалось проверить кабинет. Проверьте интернет и повторите."
+                return
+            }
             let deadline = Date().addingTimeInterval(180)
             while !Task.isCancelled && Date() < deadline {
-                if let install = await IOSUpdateAPI.readyInstallationURL(personal) {
-                    guard !Task.isCancelled else { return }
-                    TunnelManager.shared.rememberConnectionForUpdate()
-                    let opened = await UIApplication.shared.open(install, options: [:])
-                    preparationFailed = !opened
-                    preparationMessage = opened
-                        ? "Подтвердите установку в окне iOS. Система загрузит и установит обновление."
-                        : "Не удалось открыть установщик iOS. Попробуйте ещё раз или откройте кабинет."
+                // Changing the connection link requires a fresh account authorization.
+                guard ServerStore.shared.activeServer.csqttPassword == password else {
+                    preparationFailed = true
+                    preparationMessage = "Ссылка подключения изменилась. Нажмите «Обновить» ещё раз."
                     return
+                }
+                if let status = try? await IOSUpdateAPI.nativeUpdateStatus(handoff: handoff) {
+                    if status.attention == true || status.state == "attention" {
+                        preparationFailed = true
+                        preparationMessage = "Для сертификата требуется проверка. Откройте кабинет или обратитесь в поддержку."
+                        return
+                    }
+                    if status.state == "renewing" {
+                        preparationMessage = "Автоматика готовит новый сертификат для вашего iPhone…"
+                    }
+                    if let install = status.installation {
+                        guard !Task.isCancelled else { return }
+                        TunnelManager.shared.rememberConnectionForUpdate()
+                        let opened = await UIApplication.shared.open(install, options: [:])
+                        preparationFailed = !opened
+                        preparationMessage = opened
+                            ? "Подтвердите установку в окне iOS. Система загрузит и установит обновление."
+                            : "Не удалось открыть установщик iOS. Попробуйте ещё раз."
+                        return
+                    }
                 }
                 do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
             }
@@ -77,7 +106,7 @@ struct IOSUpdateView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         Text("Сборка \(monitor.policy?.latestBuild ?? 0)").font(.title2.bold())
                         Text(monitor.policy?.message ?? "Доступно обновление OpenFlux.").foregroundColor(OpenFluxStyle.muted)
-                        Text("Сервер подготовит новую версию с вашим сохранённым сертификатом. Повторная регистрация и покупка сертификата не нужны.").font(.subheadline).foregroundColor(OpenFluxStyle.muted)
+                        Text("Сервер проверит привязку к вашей подписке и подготовит обновление для этого iPhone. Действующий сертификат используется повторно; если он недействителен, автоматика подготовит новый.").font(.subheadline).foregroundColor(OpenFluxStyle.muted)
                         Button {
                             prepareUpdate()
                         } label: {
@@ -96,8 +125,8 @@ struct IOSUpdateView: View {
                         }
                         if preparationFailed {
                             Button("Открыть личный кабинет") {
-                                let page = IOSUpdateAPI.cabinetURL(Bundle.main.object(forInfoDictionaryKey: "OpenFluxUpdateURL") as? String)
-                                UIApplication.shared.open(page)
+                                accountPassword = ServerStore.shared.activeServer.csqttPassword
+                                accountVisible = !accountPassword.isEmpty
                             }.foregroundColor(OpenFluxStyle.orange)
                         }
                         if !monitor.required {
@@ -121,5 +150,20 @@ struct IOSUpdateView: View {
             }.padding(24)
         }.foregroundColor(.white).background(OpenFluxStyle.background.ignoresSafeArea()).interactiveDismissDisabled(monitor.required || openingInstall)
         .onDisappear { updateTask?.cancel() }
+        .fullScreenCover(isPresented: $accountVisible) {
+            NavigationView {
+                OpenFluxAccessPortal(password: accountPassword) { link in
+                    if let parsed = try? BackupManager.parseConnectionLinkString(link) {
+                        _ = ConnectionLinkPrompt.apply(parsed)
+                        UserDefaults.standard.set(link, forKey: "openFluxConnectionLink")
+                    }
+                    accountVisible = false
+                }
+                .navigationTitle("Личный кабинет").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Назад") { accountVisible = false }
+                } }
+            }.navigationViewStyle(.stack)
+        }
     }
 }
