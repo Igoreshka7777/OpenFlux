@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -26,8 +26,8 @@ using Microsoft.Web.WebView2.Wpf;
 
 [assembly:System.Reflection.AssemblyTitle("OpenFlux")]
 [assembly:System.Reflection.AssemblyProduct("OpenFlux")]
-[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.1.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.1.1.0")]
 
 namespace OpenFlux {
 public class Profile {

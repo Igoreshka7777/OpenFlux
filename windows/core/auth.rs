@@ -6,7 +6,7 @@ use crate::{
     dns,
     namegen::generate_name,
     profiles::{Profile, load_saved_profile, random_profile},
-    vk_js_calls::{CredentialBroker, MAX_ACCOUNT_CREDENTIALS},
+    vk_js_calls::{CredentialBroker},
 };
 use anyhow::{Context, Result, bail};
 use primp::{Client, Impersonate, ImpersonateOS, PseudoId, PseudoOrder, cookie::Jar, header};
@@ -120,34 +120,14 @@ impl VkAuth {
     }
 
     pub async fn get_credentials(&self, link: &str, stream_id: usize) -> Result<TurnCredentials> {
+        if self.mode.as_ref() != "auto_js" { bail!("VK_ACCOUNT_REQUIRED: sign in to VK before connecting"); }
         if self.mode.as_ref() == "auto_js" {
             let credential_id = stream_id / 100;
             let auto_js_result = match self.auto_js.as_ref() {
                 Some(broker) => broker.get_credentials(credential_id).await,
                 None => Err(anyhow::anyhow!("Auto JS credential broker отсутствует")),
             };
-            return match auto_js_result {
-                Ok(credentials) => Ok(credentials),
-                Err(auto_js_error) => {
-                    crate::log_error!(
-                        "[VK JS] Креды аккаунта {credential_id}/{MAX_ACCOUNT_CREDENTIALS} недоступны: {auto_js_error:#} · переход на Авто"
-                    );
-                    match self.vk_calls_with_retries(link, stream_id).await {
-                        Ok(credentials) => {
-                            crate::log_error!("[VK JS] Переход на Авто #{credential_id} выполнен");
-                            Ok(credentials)
-                        }
-                        Err(auto_error) => {
-                            crate::log_error!(
-                                "[VK JS] Переход на Авто #{credential_id} не выполнен: {auto_error:#}"
-                            );
-                            Err(anyhow::anyhow!(
-                                "Auto JS: {auto_js_error:#}; fallback Авто: {auto_error:#}"
-                            ))
-                        }
-                    }
-                }
-            };
+            return auto_js_result.context("VK account unavailable: retrying without anonymous fallback");
         }
         if unix_seconds() < self.captcha_lockout_until.load(Ordering::Acquire) {
             bail!("CAPTCHA_WAIT_REQUIRED: global lockout active");
