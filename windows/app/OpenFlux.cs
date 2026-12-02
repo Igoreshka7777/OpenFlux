@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -130,7 +130,7 @@ public partial class MainWindow : Window {
     int repetitions;
     bool logDirty;
     bool desiredRunning; int reconnectAttempt; int recoveryTicket; bool vkLoginBusy; bool updateBusy; DateTime updateChecked=DateTime.MinValue;
-    const int WindowsBuild=110;
+    const int WindowsBuild=111;
     bool UpdateRequired {get{return saved.minimumWindowsBuild>WindowsBuild;}}
     bool HasVkLogin { get { return !String.IsNullOrWhiteSpace(saved.vkToken) && (saved.vkTokenExpires==0 || DateTime.UtcNow.Ticks<saved.vkTokenExpires); } }
     readonly DispatcherTimer logRefresh=new DispatcherTimer();
@@ -205,7 +205,7 @@ public partial class MainWindow : Window {
     }
     void ShowSettings() {
         var p=Page("Настройки");var card=new StackPanel();
-        card.Children.Add(Text("OpenFlux 1.1.0",14));
+        card.Children.Add(Text("OpenFlux 1.1.1",14));
         card.Children.Add(Btn("Войти в VK",async()=>{if(core==null||core.HasExited)await LoginVk();},true));
         card.Children.Add(Btn("Выйти из VK",()=>{if(core!=null&&!core.HasExited)return;desiredRunning=false;recoveryTicket++;saved.vkToken="";saved.vkTokenExpires=0;Storage.Save(saved);PaintState();},false));card.Children.Add(Text("Ссылка подключения",18));
         link=new PasswordBox{Password=saved.link,Margin=new Thickness(0,14,0,6)};shownLink=new TextBox{Text=saved.link,TextWrapping=TextWrapping.Wrap,MaxHeight=125,Visibility=Visibility.Collapsed,Margin=new Thickness(0,14,0,6)};
