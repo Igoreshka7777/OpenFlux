@@ -26,8 +26,8 @@ using Microsoft.Web.WebView2.Wpf;
 
 [assembly:System.Reflection.AssemblyTitle("OpenFlux")]
 [assembly:System.Reflection.AssemblyProduct("OpenFlux")]
-[assembly:System.Reflection.AssemblyVersion("1.0.5.0")]
-[assembly:System.Reflection.AssemblyFileVersion("1.0.5.0")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace OpenFlux {
 public class Profile {
@@ -84,7 +84,7 @@ public static class ConnectionLinks {
         }
     }
 }
-public class Saved { public string link=""; public string id=Guid.NewGuid().ToString(); public int workers=30; public int settingsVersion=0; public string[] directApps=new string[0]; }
+public class Saved { public int minimumWindowsBuild=0; public string windowsUpdateUrl=""; public string vkToken=""; public long vkTokenExpires=0; public string link=""; public string id=Guid.NewGuid().ToString(); public int workers=30; public int settingsVersion=0; public string[] directApps=new string[0]; }
 public static class Storage {
     public static string Dir=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OpenFlux");
     public static string FileName=System.IO.Path.Combine(Dir,"profile.dat");
@@ -129,6 +129,10 @@ public partial class MainWindow : Window {
     string stopReason="", lastLog="", lastLogTime="";
     int repetitions;
     bool logDirty;
+    bool desiredRunning; int reconnectAttempt; int recoveryTicket; bool vkLoginBusy; bool updateBusy; DateTime updateChecked=DateTime.MinValue;
+    const int WindowsBuild=110;
+    bool UpdateRequired {get{return saved.minimumWindowsBuild>WindowsBuild;}}
+    bool HasVkLogin { get { return !String.IsNullOrWhiteSpace(saved.vkToken) && (saved.vkTokenExpires==0 || DateTime.UtcNow.Ticks<saved.vkTokenExpires); } }
     readonly DispatcherTimer logRefresh=new DispatcherTimer();
     readonly DispatcherTimer poll=new DispatcherTimer();
     System.Windows.Forms.NotifyIcon tray;
@@ -157,7 +161,7 @@ public partial class MainWindow : Window {
             tray=new System.Windows.Forms.NotifyIcon {Icon=new System.Drawing.Icon(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"OpenFlux.ico")),Text="OpenFlux",Visible=true};
             tray.DoubleClick+=(s,e)=>{Show();WindowState=WindowState.Normal;Activate();};
             tray.BalloonTipClicked+=(s,e)=>{Show();WindowState=WindowState.Normal;Activate();ShowChat();};
-            poll.Interval=TimeSpan.FromSeconds(20);poll.Tick+=async(s,e)=>{await RefreshSubscription(false);if(ready)await Notices();if(chatMessages!=null)await LoadChat();};poll.Start();
+            poll.Interval=TimeSpan.FromSeconds(20);poll.Tick+=async(s,e)=>{await CheckUpdates();await RefreshSubscription(false);if(ready)await Notices();if(chatMessages!=null)await LoadChat();};poll.Start();
         }
         if(!preview) {
             string path=System.IO.Path.Combine(Storage.Dir,"last-session.log");
@@ -167,6 +171,7 @@ public partial class MainWindow : Window {
             logRefresh.Start();
         }
         if(saved.link=="") ShowWelcome();else ShowHome();
+        if(!preview) Loaded+=async(a,b)=>await CheckUpdates();
     }
     TextBlock Text(string s,double size=14) {return new TextBlock{Text=s,FontSize=size,TextWrapping=TextWrapping.Wrap,Foreground=fg};}
     Button Btn(string title,Action action,bool primary) {var b=new Button{Content=title};if(primary)b.Background=new LinearGradientBrush(Color.FromRgb(247,71,38),Color.FromRgb(255,134,14),0);b.Click+=(s,e)=>action();return b;}
@@ -178,7 +183,7 @@ public partial class MainWindow : Window {
         var grid=new Grid();grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
         hint=Text("",15);hint.Foreground=muted;hint.TextAlignment=TextAlignment.Center;hint.VerticalAlignment=VerticalAlignment.Bottom;hint.Margin=new Thickness(10,0,10,26);grid.Children.Add(hint);
         var circle=new Grid {Width=240,Height=240,Margin=new Thickness(10)};ring=new Ellipse{Stroke=muted,StrokeThickness=2.5,Margin=new Thickness(14)};circle.Children.Add(ring);
-        power=Btn("⏻",async()=>{if(core!=null&&!core.HasExited)await Stop();else await Connect();},false);power.Background=Brushes.Transparent;power.FontSize=68;power.FontWeight=FontWeights.Light;power.Foreground=muted;power.Width=195;power.Height=195;circle.Children.Add(power);Grid.SetRow(circle,1);grid.Children.Add(circle);
+        power=Btn("⏻",async()=>{if(core!=null&&!core.HasExited)await Stop();else if(UpdateRequired)OpenUrl(saved.windowsUpdateUrl);else if(!HasVkLogin) await LoginVk();else {desiredRunning=true;await Connect();}},false);power.Background=Brushes.Transparent;power.FontSize=68;power.FontWeight=FontWeights.Light;power.Foreground=muted;power.Width=195;power.Height=195;circle.Children.Add(power);Grid.SetRow(circle,1);grid.Children.Add(circle);
         var bottom=new StackPanel{Margin=new Thickness(0,25,0,0)};state=Text("ОТКЛЮЧЕНО",21);state.FontWeight=FontWeights.Bold;state.TextAlignment=TextAlignment.Center;bottom.Children.Add(state);
         traffic=Text("",13);traffic.Foreground=muted;traffic.TextAlignment=TextAlignment.Center;traffic.Margin=new Thickness(0,15,0,18);bottom.Children.Add(traffic);
         var support=Btn("Поддержка",()=>ShowChat(),false);support.HorizontalAlignment=HorizontalAlignment.Center;bottom.Children.Add(support);Grid.SetRow(bottom,2);grid.Children.Add(bottom);content.Children.Add(grid);PaintState();
@@ -190,10 +195,19 @@ public partial class MainWindow : Window {
         hint.Text=running?(ready?"Соединение установлено":"Ожидаем ответ сервера"):(stopReason!=""?stopReason:"Нажмите на круг, чтобы подключить VPN");
         ring.Stroke=running?orange:new SolidColorBrush(Color.FromRgb(69,66,73));power.Foreground=running?orange:muted;
         ring.Effect=running?new DropShadowEffect{Color=Colors.OrangeRed,BlurRadius=ready?30:15,ShadowDepth=0,Opacity=.85}:null;
-        power.IsEnabled=!stopping;
+        if(!running && !HasVkLogin) {
+            power.Content="Войти в VK"; power.FontSize=22;
+            state.Text="НУЖЕН ВХОД VK";
+            hint.Text="После входа появится кнопка подключения VPN";
+        } else { power.Content="⏻";power.FontSize=68; }
+        if(!running && UpdateRequired){power.Content="Обновить";power.FontSize=22;state.Text="НУЖНО ОБНОВЛЕНИЕ";hint.Text="Установите новую версию OpenFlux для подключения";}
+        power.IsEnabled=!stopping && !vkLoginBusy;
     }
     void ShowSettings() {
-        var p=Page("Настройки");var card=new StackPanel();card.Children.Add(Text("Ссылка подключения",18));
+        var p=Page("Настройки");var card=new StackPanel();
+        card.Children.Add(Text("OpenFlux 1.1.0",14));
+        card.Children.Add(Btn("Войти в VK",async()=>{if(core==null||core.HasExited)await LoginVk();},true));
+        card.Children.Add(Btn("Выйти из VK",()=>{if(core!=null&&!core.HasExited)return;desiredRunning=false;recoveryTicket++;saved.vkToken="";saved.vkTokenExpires=0;Storage.Save(saved);PaintState();},false));card.Children.Add(Text("Ссылка подключения",18));
         link=new PasswordBox{Password=saved.link,Margin=new Thickness(0,14,0,6)};shownLink=new TextBox{Text=saved.link,TextWrapping=TextWrapping.Wrap,MaxHeight=125,Visibility=Visibility.Collapsed,Margin=new Thickness(0,14,0,6)};
         card.Children.Add(link);card.Children.Add(shownLink);
         var reveal=Btn("Показать ссылку",()=>{if(shownLink.Visibility==Visibility.Collapsed){shownLink.Text=link.Password;shownLink.Visibility=Visibility.Visible;link.Visibility=Visibility.Collapsed;}else{link.Password=shownLink.Text;link.Visibility=Visibility.Visible;shownLink.Visibility=Visibility.Collapsed;}},false);card.Children.Add(reveal);
@@ -206,10 +220,66 @@ public partial class MainWindow : Window {
         p.Children.Add(Btn("Приложения без VPN",()=>ShowAppExclusions(),false));p.Children.Add(Btn("Журнал VPN",()=>ShowLog(),false));p.Children.Add(Btn("Поддержка",()=>ShowChat(),true));p.Children.Add(Btn("Восстановить сеть",async()=>await Repair(),false));var id=Text("ID компьютера: "+saved.id+"\nOpenFlux 1.0.5 · Windows x64",11);id.Foreground=muted;id.Margin=new Thickness(0,18,0,4);p.Children.Add(id);
         if(!preview)RefreshSubscription(false);
     }
-    async Task Connect() {
-        if(connecting)return;connecting=true;
+    async Task CheckUpdates() {
+        if(preview || updateBusy || (DateTime.UtcNow-updateChecked).TotalMinutes<5)return;
+        updateBusy=true;updateChecked=DateTime.UtcNow;
         try {
-            current=Profile.Parse(await ConnectionLinks.Resolve(saved.link)); if(HasExclusions)physicalInterface=AppRouter.PhysicalInterface();
+            using(var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false})) {
+                client.Timeout=TimeSpan.FromSeconds(5);client.MaxResponseContentBufferSize=16384;
+                var raw=await client.GetStringAsync("https://openfluxvpn.ru/updates/windows.json");
+                var data=json.Deserialize<Dictionary<string,object>>(raw);
+                int latest=Convert.ToInt32(data["latest_build"]), minimum=Convert.ToInt32(data["minimum_build"]);
+                string link=Convert.ToString(data["download_url"]);Uri u;
+                if(Convert.ToInt32(data["schema"])!=1 || latest<minimum || minimum<1 || !Uri.TryCreate(link,UriKind.Absolute,out u) || u.Scheme!="https" || u.Host!="openfluxvpn.ru" || !u.IsDefaultPort || u.UserInfo!="" || u.Query!="" || u.Fragment!="" || !Regex.IsMatch(u.AbsolutePath,@"^/downloads/OpenFlux-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe$"))return;
+                saved.minimumWindowsBuild=minimum;saved.windowsUpdateUrl=link;Storage.Save(saved);PaintState();
+            }
+        }catch{ /* Keep the last validated policy; offline is not a new block. */ }
+        finally{updateBusy=false;}
+    }
+    async void ScheduleRecovery() {
+        int ticket=++recoveryTicket;
+        int seconds=Math.Min(60,2 << Math.Min(reconnectAttempt++,5));
+        AddLog("Связь прервана. Повторное подключение через "+seconds+" с.");
+        await Task.Delay(seconds*1000);
+        if(ticket!=recoveryTicket || !desiredRunning || closeAfter || !HasVkLogin)return;
+        if(connecting){ScheduleRecovery();return;}
+        await Connect();
+    }
+    async Task LoginVk() {
+        if(vkLoginBusy)return;
+        if(MessageBox.Show("Для подключения используется неофициальный способ работы с VK. Возможны проверки и ограничения аккаунта. Продолжить вход?","OpenFlux",MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
+        vkLoginBusy=true;PaintState();
+        var w=new Window{Title="OpenFlux · Вход в VK",Owner=this,Width=500,Height=720,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var web=new WebView2();w.Content=web;bool done=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(5)};
+        timer.Tick+=(a,b)=>{timer.Stop();if(!done){MessageBox.Show("VK не завершил вход. Закройте окно и повторите попытку.","OpenFlux");w.Close();}};
+        w.Closed+=(a,b)=>{done=true;timer.Stop();web.Dispose();vkLoginBusy=false;PaintState();};
+        try {
+            w.Show();var env=await CoreWebView2Environment.CreateAsync(null,System.IO.Path.Combine(Storage.Dir,"WebView"));await web.EnsureCoreWebView2Async(env);
+            web.CoreWebView2.Settings.AreDevToolsEnabled=false;
+            web.CoreWebView2.NavigationStarting+=(a,e)=>{
+                Uri u;if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u))return;
+                if(u.Scheme!="https" || !(u.Host=="oauth.vk.ru" || u.Host=="oauth.vk.com") || u.AbsolutePath!="/blank.html")return;
+                var fields=new Dictionary<string,string>();
+                foreach(var part in u.Fragment.TrimStart('#').Split('&')){var pair=part.Split(new[]{'='},2);if(pair.Length==2)fields[pair[0]]=Uri.UnescapeDataString(pair[1]);}
+                string token;if(!fields.TryGetValue("access_token",out token) || String.IsNullOrWhiteSpace(token))return;
+                e.Cancel=true;
+                long seconds=0;string expiry;if(fields.TryGetValue("expires_in",out expiry))long.TryParse(expiry,out seconds);
+                saved.vkToken=token;saved.vkTokenExpires=seconds>0?DateTime.UtcNow.AddSeconds(Math.Min(seconds,315360000)).Ticks:0;
+                try{Storage.Save(saved);done=true;w.Close();PaintState();}catch{saved.vkToken="";MessageBox.Show("Не удалось сохранить вход VK.","OpenFlux");}
+            };
+            timer.Start();
+            web.CoreWebView2.Navigate("https://oauth.vk.ru/authorize?client_id=7793118&scope=1073737727&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1&v=5.199");
+        }catch{MessageBox.Show("Не удалось открыть вход VK. Проверьте наличие Microsoft Edge WebView2.","OpenFlux");w.Close();}
+    }
+    async Task Connect() {
+        if(connecting)return;
+        await CheckUpdates();
+        if(UpdateRequired){desiredRunning=false;OpenUrl(saved.windowsUpdateUrl);PaintState();return;}
+        if(!HasVkLogin){desiredRunning=false;PaintState();return;}
+        connecting=true;
+        try {
+            current=Profile.Parse(await ConnectionLinks.Resolve(saved.link)); current.token=saved.vkToken;current.hashes=""; if(HasExclusions)physicalInterface=AppRouter.PhysicalInterface();
             string path=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"openflux-core.exe");
             if(!File.Exists(path))throw new Exception("Не найден сетевой модуль. Повторно установите OpenFlux.");
             ready=false;stopping=false;stopReason="";routerStarting=false;logs.Clear();lastLog="";started=DateTime.UtcNow;int run=++generation;
@@ -220,7 +290,7 @@ public partial class MainWindow : Window {
             child.Exited+=(s,e)=>Task.Run(()=>{child.WaitForExit();Dispatcher.BeginInvoke(new Action(()=>{
                 if(run!=generation)return;StopAppRouter();ready=false;stopping=false;if(captcha!=null)captcha.Close();
                 if(stopReason=="")stopReason="Сетевое ядро завершилось (код "+child.ExitCode+"). Причина — в журнале.";
-                AddLog("VPN остановлен. Причина: "+stopReason);SaveLastLog();PaintState();if(closeAfter)Close();
+                AddLog("VPN остановлен. Причина: "+stopReason);SaveLastLog();PaintState();if(closeAfter)Close();else if(desiredRunning) ScheduleRecovery();
             }));});
             child.Start();child.BeginOutputReadLine();child.BeginErrorReadLine();child.StandardInput.WriteLine(current.Config(saved.id,saved.workers));child.StandardInput.Flush();PaintState();AddLog("Начато подключение к "+current.host);RefreshSubscription(false);
             var budget=new StartupBudget();
@@ -232,6 +302,7 @@ public partial class MainWindow : Window {
         } catch(Exception e) {AddLog(e.Message);MessageBox.Show(e.Message,"OpenFlux",MessageBoxButton.OK,MessageBoxImage.Information);PaintState();} finally {connecting=false;}
     }
     async Task Stop(string reason="Отключено пользователем") {
+        desiredRunning=false;recoveryTicket++;reconnectAttempt=0;
         if(core==null||core.HasExited||stopping)return;stopReason=Redaction.Clean(reason,current);AddLog("Причина остановки: "+stopReason);stopping=true;PaintState();if(captcha!=null)captcha.Close();
         StopAppRouter();var child=core;try{child.StandardInput.WriteLine("STOP");child.StandardInput.Flush();child.StandardInput.Close();}catch{}
         // Wait for route/DNS cleanup rather than killing the network process.

@@ -1,7 +1,7 @@
 name: OpenFlux Windows
 on:
   push:
-    branches: [codex/openflux-windows]
+    branches: [codex/vk-first-windows-110]
     paths: ['windows/**', '.github/workflows/openflux-windows.yml']
   workflow_dispatch:
 permissions:
