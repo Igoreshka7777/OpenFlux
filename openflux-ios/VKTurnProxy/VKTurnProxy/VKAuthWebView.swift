@@ -24,7 +24,7 @@ struct VKAuthWebView: View {
     let onResult: (VKAuthResult) -> Void
 
     @State private var harvested = false
-    @State private var statusText = "Войдите в аккаунт VK (можно burner). 2FA поддерживается."
+    @State private var statusText = "Войдите в VK. Если появится запрос, подтвердите вход кодом."
 
     var body: some View {
         VStack(spacing: 0) {

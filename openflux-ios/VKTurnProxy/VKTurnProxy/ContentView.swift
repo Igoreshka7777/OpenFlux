@@ -490,6 +490,10 @@ struct OpenFluxAccessPortal: UIViewRepresentable {
 /// link that writes no `vkLink` (freeturn://, or an unchanged call link) left
 /// Connect greyed out on a config that had just become valid.
 private struct ActiveServerControls: View {
+    @AppStorage("VKAuth") private var loginEnabled = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var loginValid = VKCookieStore.isValid()
+
     @AppStorage("showVKCommunityCard") private var showCommunityCard = true
     @ObservedObject private var store = ServerStore.shared
     @State private var buttonIgnited = false
@@ -626,6 +630,12 @@ private struct ActiveServerControls: View {
                     .padding(.horizontal)
             }
 
+            // Keep Disconnect available even when a saved VK session expires.
+            if buttonAction != .disconnect && !(loginEnabled && loginValid) {
+                OpenFluxVKLoginCard {
+                    loginValid = VKCookieStore.isValid()
+                }
+            } else {
             // Connect / Disconnect button
             Button(action: {
                 if buttonAction == .disconnect {
@@ -683,6 +693,13 @@ private struct ActiveServerControls: View {
                 .font(.system(size: 13))
                 .foregroundColor(Color(red: 0.59, green: 0.56, blue: 0.59))
                 .multilineTextAlignment(.center)
+            }
+            Color.clear.frame(height: 0)
+                .onAppear { loginValid = VKCookieStore.isValid() }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { loginValid = VKCookieStore.isValid() }
+                }
+
 
             OpenFluxGetLinkButton()
             if showCommunityCard && !buttonIgnited && !tunnel.preBootstrapInProgress &&
@@ -845,6 +862,8 @@ struct SettingsView: View {
     @State private var showResetProfileConfirm = false
     // VKAuth (cookie login) UI state.
     @State private var showVKAuthLogin = false
+    @State private var showVKLoginWarning = false
+    @State private var vkLoginStatus = ""
     @State private var showVKCallCreate = false
     @State private var vkCallStatus = ""
     @State private var showDeleteCookiesConfirm = false
@@ -1050,6 +1069,48 @@ struct SettingsView: View {
                     }
                 }
 
+                OpenFluxCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Подключение с VK")
+                            .font(.system(size: 18, weight: .bold))
+                        Text("Если VK запрещает анонимные звонки, можно проверить подключение с вашим аккаунтом. Вход выполняется на странице VK.")
+                            .font(.caption)
+                            .foregroundColor(OpenFluxStyle.muted)
+                        Text(vkAuthEnabled && VKCookieStore.isValid() ? "Режим: с аккаунтом VK" : "Режим: без авторизации VK")
+                            .font(.system(size: 14, weight: .semibold))
+                        Button { showVKLoginWarning = true } label: {
+                            Text("Войти в VK")
+                                .font(.system(size: 17, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .foregroundColor(.black)
+                                .background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 16))
+                        }
+                        .disabled(!canEditTransport)
+                        if vkAuthEnabled {
+                            Button("Вернуть обычный режим") {
+                                vkAuthEnabled = false
+                                vkLoginStatus = "Авторизация VK выключена."
+                            }
+                            .disabled(!canEditTransport)
+                        }
+                        if vkCookieInfo != nil {
+                            Button("Удалить вход VK") { showDeleteCookiesConfirm = true }
+                                .disabled(!canEditTransport)
+                        }
+                        if !canEditTransport {
+                            Text("Для входа отключите VPN")
+                                .font(.caption)
+                                .foregroundColor(OpenFluxStyle.muted)
+                        }
+                        if !vkLoginStatus.isEmpty {
+                            Text(vkLoginStatus)
+                                .font(.caption)
+                                .foregroundColor(OpenFluxStyle.muted)
+                        }
+                    }
+                }
+
                 if store.activeServer.useCsqtt {
                     OpenFluxCard {
                         VStack(alignment: .leading, spacing: 14) {
@@ -1217,12 +1278,25 @@ struct SettingsView: View {
         }
         // VK account login — embedded WKWebView. On success, harvest remixsid+p
         // into the Keychain (VKCookieStore); the status row flips to Active.
+        .alert("Вход с аккаунтом VK", isPresented: $showVKLoginWarning) {
+            Button("Продолжить") { showVKAuthLogin = true }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Подключение использует неофициальный способ работы с VK. Возможны дополнительные проверки и ограничения аккаунта со стороны VK. Пароль вводится на странице VK; сессия сохраняется в защищённом хранилище iPhone.")
+        }
         .sheet(isPresented: $showVKAuthLogin) {
             VKAuthWebView { result in
                 showVKAuthLogin = false
                 if case let .harvested(cookieHeader, expiry) = result {
-                    VKCookieStore.save(cookieHeader: cookieHeader, expiry: expiry)
+                    let saved = VKCookieStore.save(cookieHeader: cookieHeader, expiry: expiry)
                     refreshVKCookieInfo()
+                    if saved && VKCookieStore.isValid() {
+                        vkAuthEnabled = true
+                        vkLoginStatus = "Вход выполнен. Вернитесь на главный экран и подключите VPN."
+                    } else {
+                        vkAuthEnabled = false
+                        vkLoginStatus = "Не удалось сохранить вход VK. Повторите попытку."
+                    }
                 }
             }
         }
@@ -1401,8 +1475,14 @@ struct SettingsView: View {
     }
 
     private func handleDeleteCookies() {
-        VKCookieStore.delete()
+        guard VKCookieStore.delete() else {
+            alertTitle = "Не удалось удалить вход"
+            alertMessage = "Повторите попытку."
+            return
+        }
+        vkAuthEnabled = false
         refreshVKCookieInfo()
+        vkLoginStatus = "Авторизация VK выключена."
         alertTitle = "Сессия удалена"
         alertMessage = "Сохранённый вход VK удалён."
     }

@@ -413,6 +413,10 @@ class TunnelManager: ObservableObject {
     }
 
     func connect(config: TunnelConfig) async {
+        guard config.useCookieAuth && VKCookieStore.isValid() else {
+            errorMessage = "Войдите в VK перед подключением VPN."
+            return
+        }
         // Single-flight: if a connect() is already running (probe loop in
         // progress), drop the new request. Without this, repeatedly tapping
         // Connect during the Preparing phase spawns concurrent probe loops
