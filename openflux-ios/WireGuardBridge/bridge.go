@@ -265,7 +265,8 @@ type ProxyConfig struct {
 	// extension reads it from the shared Keychain and pushes it via
 	// wgSetVKCookieAuth, so it never persists in the VPN providerConfiguration.
 	// Default false → anonymous paths as before.
-	UseCookieAuth bool `json:"use_cookie_auth,omitempty"`
+	UseCookieAuth          bool `json:"use_cookie_auth,omitempty"`
+	DisableCredentialCache bool `json:"disable_credential_cache"`
 
 	// UseWrapA enables the "SRTP-WRAP-A" 4th transport mode — wire-compatible
 	// with amurcanov's proxy-turn-vk-android server (see proxy.Config.UseWrapA
@@ -362,7 +363,7 @@ func wgStartVKBootstrap(proxyConfigJSON *C.char) C.int32_t {
 	// wasn't configured (logFilePath == ""), persistence is silently
 	// disabled — credPool will treat empty path as "no persist".
 	var credCachePath string
-	if dir := logDir(); dir != "" {
+	if dir := logDir(); dir != "" && !pcfg.DisableCredentialCache {
 		credCachePath = filepath.Join(dir, "creds-pool.json")
 	}
 

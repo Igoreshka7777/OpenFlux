@@ -109,7 +109,10 @@ enum AuthModeCacheGuard {
         let marker: String?
     }
 
-    static func run(last: String?, current: String, reset: () throws -> Void) -> Decision {
+    static func run(last: String?, current: String, persistentCacheEnabled: Bool = true, reset: () throws -> Void) -> Decision {
+        // No disk cache will be loaded or written by either transport. Keep the
+        // old marker so restoring shared storage still requires a real reset.
+        guard persistentCacheEnabled else { return Decision(outcome: .unchanged, marker: nil) }
         guard let last, last != current else {
             return Decision(outcome: .unchanged, marker: current)
         }

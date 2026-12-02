@@ -94,8 +94,9 @@ type csqttConfig struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	} `json:"seeded_turn"`
-	UseCookieAuth      bool `json:"use_cookie_auth"`
-	ForceLegacyCaptcha bool `json:"force_legacy_captcha"`
+	UseCookieAuth          bool `json:"use_cookie_auth"`
+	DisableCredentialCache bool `json:"disable_credential_cache"`
+	ForceLegacyCaptcha     bool `json:"force_legacy_captcha"`
 }
 
 // csqttClient is what the bridge needs from csqtt.Client — an interface so
@@ -477,7 +478,7 @@ func csqttStartImpl(proxyConfigJSON string) int32 {
 
 	dir := csqttCacheDir()
 	cachePath := ""
-	if dir != "" {
+	if dir != "" && !cfg.DisableCredentialCache {
 		// Its OWN file: two pools writing creds-pool.json in one process
 		// would overwrite each other (the extension is reused across
 		// connects). D unifies the pools and the file.

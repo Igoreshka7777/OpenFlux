@@ -829,7 +829,7 @@ class TunnelManager: ObservableObject {
     func clearCredCacheIfAuthModeChanged(config: TunnelConfig) -> String? {
         let curAuthMode = config.useCookieAuth ? "cookie" : "anon"
         let last = UserDefaults.standard.string(forKey: "lastConnectAuthMode")
-        let decision = AuthModeCacheGuard.run(last: last, current: curAuthMode) {
+        let decision = AuthModeCacheGuard.run(last: last, current: curAuthMode, persistentCacheEnabled: SharedLogger.shared.logFilePath != nil) {
             SharedLogger.shared.log("[AppDebug] auth mode changed (\(last ?? "?") → \(curAuthMode)) — clearing cred cache")
             try BackupManager.resetTurnCache()
         }
@@ -2985,7 +2985,8 @@ class TunnelManager: ObservableObject {
             "cred_pool_cooldown_seconds": config.credPoolCooldownSeconds,
             "turn_server": config.turnServerOverride ?? "",
             "turn_port": config.turnPortOverride ?? "",
-            "use_cookie_auth": config.useCookieAuth
+            "use_cookie_auth": config.useCookieAuth,
+            "disable_credential_cache": SharedLogger.shared.logFilePath == nil
         ]
         // WRAP-A (amurcanov interop): the server provisions WireGuard via
         // GETCONF, so we send the password + a stable deviceID instead of WG

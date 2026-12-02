@@ -2910,6 +2910,9 @@ do {
         do {
             struct Boom: Error, LocalizedError { var errorDescription: String? { "creds-pool-csqtt.json: permission denied" } }
             var calls = 0
+            let disabled = AuthModeCacheGuard.run(last: "anon", current: "cookie", persistentCacheEnabled: false) { calls += 1 }
+            check(disabled.outcome == .unchanged && disabled.marker == nil && calls == 0,
+                  "No shared container: skip reset only with disk cache disabled, keep old mode marker")
             let first = AuthModeCacheGuard.run(last: nil, current: "anon") { calls += 1 }
             check(first.outcome == .unchanged && first.marker == "anon" && calls == 0, "no record of a previous connect: nothing to clear, the marker is set")
             let same = AuthModeCacheGuard.run(last: "cookie", current: "cookie") { calls += 1 }
@@ -2964,10 +2967,13 @@ do {
         let coreBody = body(filesSrc, "static func reset(in directory: URL, fileManager: FileManager = .default) -> ResetResult {")
         check(coreBody.contains("if isNoSuchFile(error) {") && !coreBody.contains("fileExists("),
               "🚨 the reset decides absence from the removal's own error — no fileExists anywhere in it")
+        check(tm.contains("\"disable_credential_cache\": SharedLogger.shared.logFilePath == nil")
+              && goNative.contains("!pcfg.DisableCredentialCache") && goCsqtt.contains("!cfg.DisableCredentialCache"),
+              "Missing shared logging container disables persistent cache in both native and CSQTT transports")
         let modeBody = body(tm, "func clearCredCacheIfAuthModeChanged(config: TunnelConfig) -> String? {")
         check(modeBody.contains("try BackupManager.resetTurnCache()") && !modeBody.contains("try?") && !modeBody.contains("removeItem(") && !modeBody.contains("cacheURL"),
               "🚨 the auth-mode change clears the caches through the same rule and does NOT swallow its failure (no `try?`)")
-        check(modeBody.contains("AuthModeCacheGuard.run(last: last, current: curAuthMode) {")
+        check(modeBody.contains("AuthModeCacheGuard.run(last: last, current: curAuthMode, persistentCacheEnabled: SharedLogger.shared.logFilePath != nil) {")
               && modeBody.contains("if let marker = decision.marker {")
               && modeBody.components(separatedBy: "forKey: \"lastConnectAuthMode\"").count == 3
               && modeBody.contains("if case .blocked(let reason) = decision.outcome {") && modeBody.contains("return reason"),
