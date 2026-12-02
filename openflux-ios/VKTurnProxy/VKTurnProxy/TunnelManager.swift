@@ -169,7 +169,7 @@ extension TunnelConfig {
             uplinkSynthSec: d.integer(forKey: "uplinkSynthSec"),
             memstatsFastTicks: d.bool(forKey: "memstatsFastTicks"),
             uplinkPaceKiB: UplinkPace.stored(in: d),
-            useCookieAuth: d.bool(forKey: "VKAuth"),
+            useCookieAuth: true,
             numConnections: s.numConnections,
             credPoolCooldownSeconds: s.credPoolCooldownSeconds,
             turnServerOverride: turnOv?.host,
@@ -493,7 +493,7 @@ class TunnelManager: ObservableObject {
             case .success(let call):
                 config.vkLink = call.joinLink
                 config.cookieLinks = [call.joinLink]
-                config.useCookieAuth = false
+                config.useCookieAuth = true
             case .failure(let failure):
                 errorMessage = "Не удалось подготовить подключение: \(failure.userMessage)"
                 return

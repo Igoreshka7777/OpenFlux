@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: openflux-ios/go.sum
       - name: Check VPN relay fallback and credential leases
         working-directory: openflux-ios
-        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
+        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(AccountOnlyRejectsAnonymousMode|SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
   ios:
     needs: relay-failover-tests
     runs-on: macos-15-intel

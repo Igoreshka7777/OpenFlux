@@ -229,6 +229,7 @@ func isTransientNetworkError(err error) bool {
 // (the saved token1 is bound to a specific client_id, so on a captcha-retry we MUST
 // reuse the same client). When empty, the normal client_id rotation+shuffle applies.
 func GetVKCreds(linkID string, captchaSolver CaptchaSolver, solvedCaptchaSID, solvedCaptchaKey string, solvedCaptchaTs, solvedCaptchaAttempt float64, savedToken1, savedClientID string) (*TURNCreds, error) {
+	if !cookieAuthEnabled.Load() { return nil, fmt.Errorf("VK_ACCOUNT_REQUIRED: sign in to VK before connecting") }
 	// Non-anonymous cookie (logged-in / "VKAuth") path. When the user enables
 	// cookie auth in Settings, this is the ONLY path — there is NO fallback to
 	// the anonymous VK Calls / legacy paths (the whole point is to keep working

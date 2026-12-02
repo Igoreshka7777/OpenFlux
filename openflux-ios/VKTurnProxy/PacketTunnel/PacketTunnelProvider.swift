@@ -579,22 +579,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let useCookieAuth = (config["use_cookie_auth"] as? Bool) ?? false
         let cookieLinks = (config["vk_cookie_links"] as? [String]) ?? []
         let cookieLinksJSON = (try? String(data: JSONSerialization.data(withJSONObject: cookieLinks), encoding: .utf8)) ?? "[]"
-        if useCookieAuth, let cookie = VKCookieStore.validCookieHeader() {
-            cookie.withCString { cptr in
-                cookieLinksJSON.withCString { lptr in
-                    wgSetVKCookieAuth(1, cptr, lptr)
-                }
-            }
-            logMsg("VKAuth: pushed Keychain cookie + \(cookieLinks.count) call link(s) to Go runtime")
-        } else {
-            "".withCString { cptr in
-                "[]".withCString { lptr in
-                    wgSetVKCookieAuth(0, cptr, lptr)
-                }
-            }
-            if useCookieAuth {
-                logMsg("VKAuth: enabled but no valid cookie in Keychain — bootstrap will fail (re-login needed)")
-            }
+        guard useCookieAuth, let cookie = VKCookieStore.validCookieHeader() else {
+            logMsg("VK_ACCOUNT_REQUIRED: VPN will not start without an account session")
+            completionHandler(VPNError.vkAccountRequired)
+            return
+        }
+        cookie.withCString { cptr in
+            cookieLinksJSON.withCString { lptr in wgSetVKCookieAuth(1, cptr, lptr) }
         }
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
@@ -1584,6 +1575,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 // MARK: - Errors
 
 enum VPNError: Error, LocalizedError {
+    case vkAccountRequired
     case noConfiguration
     case invalidConfiguration
     case noTunDevice
@@ -1597,6 +1589,7 @@ enum VPNError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .vkAccountRequired: return "Войдите в VK в OpenFlux перед подключением VPN."
         case .noConfiguration: return "No provider configuration found"
         case .invalidConfiguration: return "Invalid or missing configuration fields"
         case .noTunDevice: return "Could not find TUN file descriptor"

@@ -1073,10 +1073,10 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Подключение с VK")
                             .font(.system(size: 18, weight: .bold))
-                        Text("Если VK запрещает анонимные звонки, можно проверить подключение с вашим аккаунтом. Вход выполняется на странице VK.")
+                        Text("Подключение доступно только через аккаунт VK. При ошибке сети анонимный вход не используется.")
                             .font(.caption)
                             .foregroundColor(OpenFluxStyle.muted)
-                        Text(vkAuthEnabled && VKCookieStore.isValid() ? "Режим: с аккаунтом VK" : "Режим: без авторизации VK")
+                        Text(vkAuthEnabled && VKCookieStore.isValid() ? "Режим: с аккаунтом VK" : "Требуется вход в VK")
                             .font(.system(size: 14, weight: .semibold))
                         Button { showVKLoginWarning = true } label: {
                             Text("Войти в VK")
@@ -1087,13 +1087,6 @@ struct SettingsView: View {
                                 .background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 16))
                         }
                         .disabled(!canEditTransport)
-                        if vkAuthEnabled {
-                            Button("Вернуть обычный режим") {
-                                vkAuthEnabled = false
-                                vkLoginStatus = "Авторизация VK выключена."
-                            }
-                            .disabled(!canEditTransport)
-                        }
                         if vkCookieInfo != nil {
                             Button("Удалить вход VK") { showDeleteCookiesConfirm = true }
                                 .disabled(!canEditTransport)
