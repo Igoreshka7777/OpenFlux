@@ -52,7 +52,7 @@ print("Post-update VPN recovery checks passed")
 
 check(IOSUpdateAPI.cabinetURL(personal).absoluteString == "https://158.160.129.197/ios/account/" + String(repeating: "a", count: 43), "Update goes through cabinet with existing device")
 check(IOSUpdateAPI.cabinetURL("https://evil.example/ios/update/" + String(repeating: "a", count: 43)).absoluteString == "https://158.160.129.197/account#applications", "Untrusted device URL rejected")
-check(request.url?.absoluteString == "https://open-flux.ru/checkout/app", "Renewal authenticates into new cabinet")
+check(request.url?.absoluteString == "https://158.160.129.197/checkout/app", "Renewal authenticates through Yandex cabinet")
 
 let newPersonal = personal.replacingOccurrences(of: "openfluxvpn.ru", with: "open-flux.ru")
 check(IOSUpdateAPI.installationURL(newPersonal).absoluteString == newPersonal, "New domain personal update")

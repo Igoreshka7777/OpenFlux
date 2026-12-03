@@ -215,11 +215,11 @@ struct LiquidApplicationsView:View {
             app("iOS","apple.logo")
             app("Android","smartphone")
             NavigationLink(destination:LiquidDiagnosticsView()){LiquidPanel{Label("Ссылка подключения",systemImage:"link")}}
-            Link(destination:URL(string:"https://open-flux.ru/account")!){LiquidPanel{Label("Инструкция",systemImage:"book")}}
+            Link(destination:URL(string:"https://158.160.129.197/account")!){LiquidPanel{Label("Инструкция",systemImage:"book")}}
         }.buttonStyle(.plain)
     }
     private func app(_ name:String,_ icon:String)->some View {
-        Link(destination:URL(string:"https://open-flux.ru/account")!) {
+        Link(destination:URL(string:"https://158.160.129.197/account")!) {
             LiquidPanel {
                 HStack {
                     VStack(alignment:.leading,spacing:12) {
@@ -247,13 +247,13 @@ struct LiquidSubscriptionView:View {
                     }
                 }
             }
-            Link(destination:URL(string:"https://open-flux.ru/account")!) {
+            Link(destination:URL(string:"https://158.160.129.197/account")!) {
                 HStack {Image(systemName:"creditcard");Text("Продлить подписку");Spacer();Image(systemName:"chevron.right")}
                     .padding(20).foregroundColor(Color(red:0.13,green:0.04,blue:0.01))
                     .background(LinearGradient(colors:[.orange,Color(red:1,green:0.38,blue:0.05)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:17))
             }
-            Link(destination:URL(string:"https://open-flux.ru/account")!){LiquidPanel{Label("История оплат",systemImage:"doc.text")}}
-            Link(destination:URL(string:"https://open-flux.ru/account")!){LiquidPanel{Label("Мои заявки",systemImage:"text.bubble")}}
+            Link(destination:URL(string:"https://158.160.129.197/account")!){LiquidPanel{Label("История оплат",systemImage:"doc.text")}}
+            Link(destination:URL(string:"https://158.160.129.197/account")!){LiquidPanel{Label("Мои заявки",systemImage:"text.bubble")}}
             NavigationLink(destination:LiquidSection(kind:"Приложения")){LiquidPanel{Label("Приложения",systemImage:"square.grid.2x2")}}
         }.buttonStyle(.plain)
     }

@@ -40,7 +40,7 @@ struct IOSUpdatePolicy: Codable, Equatable {
 
 enum IOSCheckoutRequest {
     static func make(password: String) -> URLRequest {
-        var request = URLRequest(url: URL(string: "https://open-flux.ru/checkout/app")!)
+        var request = URLRequest(url: URL(string: "https://158.160.129.197/checkout/app")!)
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 20

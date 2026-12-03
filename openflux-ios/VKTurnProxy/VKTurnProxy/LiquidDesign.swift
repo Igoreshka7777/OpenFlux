@@ -3,7 +3,7 @@ import NetworkExtension
 
 struct LiquidCabinetButton: View {
     var body: some View {
-        Link(destination: URL(string: "https://open-flux.ru/account")!) {
+        Link(destination: URL(string: "https://158.160.129.197/account")!) {
             HStack { Image(systemName: "person"); Text("Личный кабинет"); Spacer(); Image(systemName: "chevron.right") }
                 .font(.system(size: 14, weight: .medium)).foregroundColor(Color(red: 1, green: 0.89, blue: 0.77))
                 .padding(16).frame(maxWidth: .infinity)
