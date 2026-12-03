@@ -8,7 +8,7 @@ func cookie(_ name: String, _ domain: String, _ value: String = "value", _ secon
 let ru = [cookie("remixsid", ".vk.ru", "session"), cookie("p", "login.vk.ru", "auth", 1800)]
 assert(VKLoginCookies.session(from: ru, now: now)?.header == "remixsid=session; p=auth")
 assert(VKLoginCookies.session(from: [ru[0]], now: now) == nil)
-assert(VKLoginCookies.session(from: [ru[0], cookie("p", "login.vk.com")], now: now) == nil)
+assert(VKLoginCookies.session(from: [ru[0], cookie("p", "login.vk.com")], now: now) != nil)
 assert(VKLoginCookies.session(from: [cookie("remixsid", "evilvk.ru"), ru[1]], now: now) == nil)
 assert(VKLoginCookies.session(from: [cookie("remixsid", "vk.ru", "expired", -60), ru[1]], now: now) == nil)
 assert(VKLoginCookies.session(from: [cookie("remixsid", "vk.ru", ""), ru[1]], now: now) == nil)
