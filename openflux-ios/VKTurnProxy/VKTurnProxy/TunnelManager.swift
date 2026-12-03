@@ -624,7 +624,10 @@ class TunnelManager: ObservableObject {
                     if attemptCancelled() { return } // a late login answer after a Disconnect must not act
                     switch login {
                     case .harvested(let header, let expiry):
-                        VKCookieStore.save(cookieHeader: header, expiry: expiry)
+                        guard VKCookieStore.validCookieHeader() == header else {
+                            errorMessage = "Не удалось прочитать сохранённый вход VK. Повторите вход с главного экрана."
+                            return
+                        }
                         SharedLogger.shared.log("[AppDebug] VKAuth: cookie harvested (expires \(expiry))")
                     case .cancelled:
                         SharedLogger.shared.log("[AppDebug] VKAuth: login cancelled — aborting")

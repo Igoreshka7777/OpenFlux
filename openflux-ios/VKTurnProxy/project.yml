@@ -7,8 +7,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "2.1.4"
-    CURRENT_PROJECT_VERSION: 502
+    MARKETING_VERSION: "2.1.5"
+    CURRENT_PROJECT_VERSION: 503
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
 

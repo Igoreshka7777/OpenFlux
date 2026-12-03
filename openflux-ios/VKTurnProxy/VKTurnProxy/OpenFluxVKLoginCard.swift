@@ -32,7 +32,7 @@ struct OpenFluxVKLoginCard: View {
             VKAuthWebView { result in
                 login = false
                 if case let .harvested(cookie, expiry) = result {
-                    guard VKCookieStore.save(cookieHeader: cookie, expiry: expiry), VKCookieStore.isValid() else {
+                    guard VKCookieStore.validCookieHeader() == cookie, expiry > Date() else {
                         enabled = false
                         error = "Не удалось сохранить вход VK. Повторите попытку."
                         return

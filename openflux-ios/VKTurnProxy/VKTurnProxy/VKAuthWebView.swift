@@ -21,6 +21,7 @@ enum VKAuthResult {
 /// through WKHTTPCookieStore.getAllCookies() (NOT document.cookie) — harvesting
 /// happens here in Swift, not via injected JS.
 struct VKAuthWebView: View {
+    var freshLogin = false
     let onResult: (VKAuthResult) -> Void
 
     @State private var harvested = false
@@ -37,6 +38,7 @@ struct VKAuthWebView: View {
             .padding()
 
             VKAuthWKWebView(
+                freshLogin: freshLogin,
                 onHarvested: { header, expiry in
                     guard !harvested else { return }
                     harvested = true
@@ -51,12 +53,14 @@ struct VKAuthWebView: View {
                 .multilineTextAlignment(.center)
                 .padding(8)
         }
+        .interactiveDismissDisabled()
     }
 }
 
 /// UIViewRepresentable wrapping a WKWebView that loads VK login and polls its
 /// cookie store for the remixsid + p pair.
 struct VKAuthWKWebView: UIViewRepresentable {
+    let freshLogin: Bool
     let onHarvested: (_ cookieHeader: String, _ expiry: Date) -> Void
     let onStatus: (String) -> Void
 
@@ -66,9 +70,8 @@ struct VKAuthWKWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        // Non-persistent store → a clean login each time (no stale cookies from
-        // a previous account). We read the harvested cookies from THIS store.
-        config.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+        // Keep the VK login/2FA flow when the user leaves to read an SMS code.
+        config.websiteDataStore = WKWebsiteDataStore.default()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
@@ -76,10 +79,13 @@ struct VKAuthWKWebView: UIViewRepresentable {
         // session through the VK ID flow (login.vk.ru / id.vk.ru), which sets
         // `p`. The cookie harvest above accepts BOTH .vk.com and .vk.ru domains,
         // so whichever family VK lands the session on is caught.
-        if let url = URL(string: "https://vk.ru/") {
+        let coordinator = context.coordinator
+        let load = { [weak webView] in
+            guard let webView, let url = URL(string: "https://vk.ru/") else { return }
             webView.load(URLRequest(url: url))
+            coordinator.startPolling()
         }
-        context.coordinator.startPolling()
+        if freshLogin { VKAuthBrowserSession.clear(completion: load) } else { load() }
         return webView
     }
 
@@ -89,12 +95,14 @@ struct VKAuthWKWebView: UIViewRepresentable {
         coordinator.stopPolling()
     }
 
-    class Coordinator: NSObject, WKNavigationDelegate {
+    class Coordinator: NSObject, WKNavigationDelegate, WKHTTPCookieStoreObserver {
         let onHarvested: (_ cookieHeader: String, _ expiry: Date) -> Void
         let onStatus: (String) -> Void
         weak var webView: WKWebView?
         private var timer: Timer?
         private var done = false
+        private var reading = false
+        private var activeObserver: NSObjectProtocol?
 
         init(onHarvested: @escaping (_ cookieHeader: String, _ expiry: Date) -> Void,
              onStatus: @escaping (String) -> Void) {
@@ -103,6 +111,9 @@ struct VKAuthWKWebView: UIViewRepresentable {
         }
 
         func startPolling() {
+            webView?.configuration.websiteDataStore.httpCookieStore.add(self)
+            activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                object: nil, queue: .main) { [weak self] _ in self?.tryHarvest() }
             // The pair appears only after the full login (and any 2FA)
             // completes; poll the cookie store until it does.
             timer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
@@ -111,43 +122,63 @@ struct VKAuthWKWebView: UIViewRepresentable {
         }
 
         func stopPolling() {
+            done = true
             timer?.invalidate()
             timer = nil
+            webView?.configuration.websiteDataStore.httpCookieStore.remove(self)
+            if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+            activeObserver = nil
         }
+
+        func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { tryHarvest() }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             tryHarvest()
         }
 
         private func tryHarvest() {
-            guard !done, let store = webView?.configuration.websiteDataStore.httpCookieStore else { return }
+            guard !done, !reading, let store = webView?.configuration.websiteDataStore.httpCookieStore else { return }
+            reading = true
             store.getAllCookies { [weak self] cookies in
                 guard let self = self, !self.done else { return }
-                // Need BOTH remixsid (.vk.com session) and p (.login.vk.com).
-                var remixsid: HTTPCookie?
-                var p: HTTPCookie?
-                for c in cookies {
-                    let domain = c.domain.hasPrefix(".") ? c.domain : "." + c.domain
-                    // VK domain migration (vk.com -> vk.ru): accept the session/
-                    // auth cookies on EITHER domain — vk.com still issues them today.
-                    if c.name == "remixsid", (domain.hasSuffix(".vk.com") || domain.hasSuffix(".vk.ru")) { remixsid = c }
-                    if c.name == "p", (domain.hasSuffix(".login.vk.com") || domain.hasSuffix(".login.vk.ru")) { p = c }
-                }
-                guard let r = remixsid, let pp = p else {
+                guard let session = VKLoginCookies.session(from: cookies) else {
+                    self.reading = false
                     self.onStatus("Ожидаю завершения входа…")
                     return
                 }
-                self.done = true
-                self.stopPolling()
-                let header = "remixsid=\(r.value); p=\(pp.value)"
-                // Pair expiry = the earlier of the two (both normally ~1 year).
-                // Fall back to +30 days if a cookie is session-scoped (no
-                // expiresDate) — defensive; remixsid/p normally carry one.
-                let fallback = Date().addingTimeInterval(30 * 24 * 3600)
-                let expiry = min(r.expiresDate ?? fallback, pp.expiresDate ?? fallback)
-                self.onStatus("Вход выполнен ✓")
-                DispatchQueue.main.async { self.onHarvested(header, expiry) }
+                // Keep the login page open on a storage failure; polling retries
+                // after the device becomes available, without another VK login.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let saved = VKCookieStore.save(cookieHeader: session.header, expiry: session.expiry)
+                    DispatchQueue.main.async {
+                        guard !self.done else { return }
+                        self.reading = false
+                        guard saved else {
+                            self.onStatus("Не удалось сохранить вход. Разблокируйте iPhone и оставьте окно открытым — повторим автоматически.")
+                            return
+                        }
+                        self.stopPolling()
+                        self.onStatus("Вход сохранён ✓")
+                        self.onHarvested(session.header, session.expiry)
+                    }
+                }
             }
+        }
+    }
+}
+
+enum VKAuthBrowserSession {
+    static func clear(completion: @escaping () -> Void = {}) {
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        store.getAllCookies { cookies in
+            let group = DispatchGroup()
+            for cookie in cookies {
+                let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                guard domain == "vk.ru" || domain.hasSuffix(".vk.ru") || domain == "vk.com" || domain.hasSuffix(".vk.com") else { continue }
+                group.enter()
+                store.delete(cookie) { group.leave() }
+            }
+            group.notify(queue: .main, execute: completion)
         }
     }
 }

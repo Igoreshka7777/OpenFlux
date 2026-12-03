@@ -1278,10 +1278,10 @@ struct SettingsView: View {
             Text("Подключение использует неофициальный способ работы с VK. Возможны дополнительные проверки и ограничения аккаунта со стороны VK. Пароль вводится на странице VK; сессия сохраняется в защищённом хранилище iPhone.")
         }
         .sheet(isPresented: $showVKAuthLogin) {
-            VKAuthWebView { result in
+            VKAuthWebView(freshLogin: true) { result in
                 showVKAuthLogin = false
                 if case let .harvested(cookieHeader, expiry) = result {
-                    let saved = VKCookieStore.save(cookieHeader: cookieHeader, expiry: expiry)
+                    let saved = VKCookieStore.validCookieHeader() == cookieHeader && expiry > Date()
                     refreshVKCookieInfo()
                     if saved && VKCookieStore.isValid() {
                         vkAuthEnabled = true
@@ -1474,6 +1474,7 @@ struct SettingsView: View {
             return
         }
         vkAuthEnabled = false
+        VKAuthBrowserSession.clear()
         refreshVKCookieInfo()
         vkLoginStatus = "Авторизация VK выключена."
         alertTitle = "Сессия удалена"
