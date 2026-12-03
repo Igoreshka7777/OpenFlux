@@ -110,7 +110,7 @@ struct IOSUpdateView: View {
                         Button {
                             prepareUpdate()
                         } label: {
-                            Text(openingInstall ? "Подготавливаем обновление…" : "Обновить приложение").font(.headline).frame(maxWidth: .infinity).padding(18)
+                            Text(openingInstall ? "Подготавливаем обновление…" : "Установить").font(.headline).frame(maxWidth: .infinity).padding(18)
                                 .background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 14))
                         }.disabled(openingInstall)
                         if !preparationMessage.isEmpty {
@@ -132,11 +132,10 @@ struct IOSUpdateView: View {
                         if !monitor.required {
                             Button("Позже") { monitor.deferOptional() }
                                 .font(.headline).frame(maxWidth: .infinity).padding(16)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                                .background(Color(red: 53/255.0, green: 53/255.0, blue: 53/255.0), in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.2), lineWidth: 1))
                                 .foregroundColor(.white).disabled(openingInstall)
-                            Button("Никогда не показывать") { monitor.disableOptionalPrompts() }
-                                .font(.subheadline).frame(maxWidth: .infinity).padding(12)
-                                .foregroundColor(OpenFluxStyle.muted).disabled(openingInstall)
+
                         }
                         Text("Дождитесь подготовки и подтвердите установку в системном окне iOS. Вручную скачивать или открывать IPA не нужно. Приложение удалять не нужно.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
                         Text("Во время подготовки OpenFlux сохраняет VPN-соединение. При установке iOS может его прервать. После обновления откройте OpenFlux — приложение попробует восстановить ранее включённый VPN.").font(.footnote).foregroundColor(OpenFluxStyle.muted)
