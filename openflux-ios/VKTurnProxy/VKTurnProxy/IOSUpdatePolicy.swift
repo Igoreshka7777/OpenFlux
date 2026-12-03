@@ -71,15 +71,15 @@ enum IOSUpdateAPI {
         return policy
     }
     static func installationURL(_ raw: String?) -> URL {
-        if let raw = raw, let url = URL(string: raw), url.scheme == "https", ["open-flux.ru", "openfluxvpn.ru"].contains(url.host ?? ""),
+        if let raw = raw, let url = URL(string: raw), url.scheme == "https", ["open-flux.ru", "openfluxvpn.ru", "158.160.129.197"].contains(url.host ?? ""),
            url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
            url.path.range(of: "^/ios/update/[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil { return url }
-        return URL(string: "https://open-flux.ru/ios")!
+        return URL(string: "https://158.160.129.197/ios")!
     }
     static func cabinetURL(_ raw: String?) -> URL {
         let personal = installationURL(raw)
-        guard personal.path.hasPrefix("/ios/update/") else { return URL(string: "https://open-flux.ru/account#applications")! }
-        return URL(string: "https://open-flux.ru/ios/account/" + personal.lastPathComponent)!
+        guard personal.path.hasPrefix("/ios/update/") else { return URL(string: "https://158.160.129.197/account#applications")! }
+        return URL(string: "https://158.160.129.197/ios/account/" + personal.lastPathComponent)!
     }
     static func validatedInstallURL(_ raw: String?) -> URL? {
         guard let raw, let parts = URLComponents(string: raw), parts.scheme == "itms-services",
@@ -88,7 +88,7 @@ enum IOSUpdateAPI {
               let items = parts.queryItems, items.count == 2,
               items.filter({ $0.name == "action" && $0.value == "download-manifest" }).count == 1,
               let manifest = items.first(where: { $0.name == "url" })?.value,
-              let url = URL(string: manifest), url.scheme == "https", ["open-flux.ru", "openfluxvpn.ru"].contains(url.host ?? ""),
+              let url = URL(string: manifest), url.scheme == "https", ["open-flux.ru", "openfluxvpn.ru", "158.160.129.197"].contains(url.host ?? ""),
               url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
               url.path.range(of: "^/ios/install/[A-Za-z0-9_-]{43}/manifest\\.plist$", options: .regularExpression) != nil
         else { return nil }
@@ -121,7 +121,7 @@ enum IOSUpdateAPI {
               !password.contains("\r"), !password.contains("\n"),
               installationURL(personalURL.absoluteString) == personalURL,
               personalURL.path.hasPrefix("/ios/update/") else { throw AccountUpdateError.binding }
-        var request = URLRequest(url: URL(string: "https://open-flux.ru/api/client/ios/update")!)
+        var request = URLRequest(url: URL(string: "https://158.160.129.197/api/client/ios/update")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
@@ -137,7 +137,7 @@ enum IOSUpdateAPI {
         return ticket.handoff
     }
     static func nativeUpdateStatus(handoff: String) async throws -> NativeUpdateStatus {
-        var request = URLRequest(url: URL(string: "https://open-flux.ru/ios/native-update/status")!)
+        var request = URLRequest(url: URL(string: "https://158.160.129.197/ios/native-update/status")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -146,10 +146,15 @@ enum IOSUpdateAPI {
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 16384 else { throw AccountUpdateError.server }
         return try JSONDecoder().decode(NativeUpdateStatus.self, from: data)
     }
+    static func updateTransportURL(_ validatedPersonalURL: URL) -> URL {
+        var parts = URLComponents(url: validatedPersonalURL, resolvingAgainstBaseURL: false)!
+        parts.host = "158.160.129.197"
+        return parts.url!
+    }
     static func readyInstallationURL(_ personalURL: URL) async -> URL? {
         guard installationURL(personalURL.absoluteString) == personalURL,
               personalURL.path.hasPrefix("/ios/update/") else { return nil }
-        var request = URLRequest(url: personalURL.appendingPathComponent("status"))
+        var request = URLRequest(url: updateTransportURL(personalURL).appendingPathComponent("status"))
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
@@ -163,7 +168,7 @@ enum IOSUpdateAPI {
     }
     static func fetch(force: Bool = false) async -> IOSUpdatePolicy? {
         if !force && Date().timeIntervalSince1970 - defaults.double(forKey: key + "-checked") < 60 { return cached }
-        var request = URLRequest(url: URL(string: "https://open-flux.ru/ios/updates/policy")!)
+        var request = URLRequest(url: URL(string: "https://158.160.129.197/ios/updates/policy")!)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {

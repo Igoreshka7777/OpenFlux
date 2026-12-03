@@ -14,7 +14,7 @@ check(!IOSUpdatePolicy(schema: 1, applicationID: policy.applicationID, latestBui
 let personal = "https://openfluxvpn.ru/ios/update/" + String(repeating: "a", count: 43)
 check(IOSUpdateAPI.installationURL(personal).absoluteString == personal, "Personal update link")
 for raw in ["http://openfluxvpn.ru/ios", "https://evil.example/ios", "https://openfluxvpn.ru@evil.example/ios", personal+"?redirect=evil"] {
-    check(IOSUpdateAPI.installationURL(raw).absoluteString == "https://open-flux.ru/ios", "Unsafe update destination")
+    check(IOSUpdateAPI.installationURL(raw).absoluteString == "https://158.160.129.197/ios", "Unsafe update destination")
 }
 let request = IOSCheckoutRequest.make(password: "abc+&=# test")
 check(request.httpMethod == "POST", "Private credential uses body")
@@ -50,13 +50,13 @@ for scenario in [(469, recoveryServer, 110.0), (471, UUID(), 110.0), (471, recov
 recoveryDefaults.removePersistentDomain(forName: recoverySuite)
 print("Post-update VPN recovery checks passed")
 
-check(IOSUpdateAPI.cabinetURL(personal).absoluteString == "https://open-flux.ru/ios/account/" + String(repeating: "a", count: 43), "Update goes through cabinet with existing device")
-check(IOSUpdateAPI.cabinetURL("https://evil.example/ios/update/" + String(repeating: "a", count: 43)).absoluteString == "https://open-flux.ru/account#applications", "Untrusted device URL rejected")
+check(IOSUpdateAPI.cabinetURL(personal).absoluteString == "https://158.160.129.197/ios/account/" + String(repeating: "a", count: 43), "Update goes through cabinet with existing device")
+check(IOSUpdateAPI.cabinetURL("https://evil.example/ios/update/" + String(repeating: "a", count: 43)).absoluteString == "https://158.160.129.197/account#applications", "Untrusted device URL rejected")
 check(request.url?.absoluteString == "https://open-flux.ru/checkout/app", "Renewal authenticates into new cabinet")
 
 let newPersonal = personal.replacingOccurrences(of: "openfluxvpn.ru", with: "open-flux.ru")
 check(IOSUpdateAPI.installationURL(newPersonal).absoluteString == newPersonal, "New domain personal update")
-check(IOSUpdateAPI.cabinetURL(newPersonal).absoluteString == "https://open-flux.ru/ios/account/" + String(repeating: "a", count: 43), "New domain retains device")
+check(IOSUpdateAPI.cabinetURL(newPersonal).absoluteString == "https://158.160.129.197/ios/account/" + String(repeating: "a", count: 43), "New domain retains device")
 check(IOSUpdateAPI.validatedInstallURL(installLink(manifest.replacingOccurrences(of: "openfluxvpn.ru", with: "open-flux.ru"))) != nil, "New domain manifest")
 
 let promptSuite = "OpenFlux.prompt-tests." + UUID().uuidString
@@ -77,3 +77,9 @@ for status in [
     IOSUpdateAPI.NativeUpdateStatus(ready: true, version: "999999", install_url: "https://evil.example/app.ipa", state: "valid", attention: false)
 ] { check(status.installation == nil, "Reject pending, old or untrusted native install") }
 print("Participant update installation checks passed")
+
+check(IOSUpdateAPI.updateTransportURL(URL(string: personal)!).host == "158.160.129.197", "Legacy update token uses Yandex transport")
+check(IOSUpdateAPI.validatedInstallURL(installLink(manifest.replacingOccurrences(of: "openfluxvpn.ru", with: "158.160.129.197"))) != nil, "Yandex signed manifest accepted")
+for host in ["158.160.129.198", "158.160.129.197.evil.test"] {
+ check(IOSUpdateAPI.validatedInstallURL(installLink(manifest.replacingOccurrences(of: "openfluxvpn.ru", with: host))) == nil, "Reject untrusted IP manifest")
+}
