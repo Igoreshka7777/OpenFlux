@@ -1149,7 +1149,9 @@ class TunnelManager: ObservableObject {
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = "org.igoreshka7777.openflux.tunnel"
             proto.serverAddress = serverAddress
+            let diagnosticAttempt = UUID().uuidString
             proto.providerConfiguration = [
+                "startup_diagnostic_attempt": diagnosticAttempt,
                 HotspotCompatibility.configurationKey: hotspotCompatibility,
                 "wg_config": wgConfig,
                 // WHICH profile this session is running. The extension ignores
@@ -1238,7 +1240,9 @@ class TunnelManager: ObservableObject {
             // prevent the start: past this line the stop goes to iOS and the
             // start's completion names it (DisconnectReason).
             try Task.checkCancellation()
+            SharedLogger.shared.log("[STARTUP] Calling iOS startVPNTunnel")
             try manager.connection.startVPNTunnel()
+            monitorStartup(attempt: diagnosticAttempt)
             attemptStartedTunnel = true
     }
 
@@ -1246,6 +1250,37 @@ class TunnelManager: ObservableObject {
     /// VKAuth self-stop: never the user's cancel of a start, so no intent is
     /// recorded (the switch used to go through disconnect(), and since 399 the
     /// old session's death would have read "cancelled by the user").
+    private var startupDiagnosticTask: Task<Void, Never>?
+    private var startupDiagnosticAttempt: String?
+
+    private func monitorStartup(attempt: String) {
+        startupDiagnosticTask?.cancel()
+        startupDiagnosticAttempt = attempt
+        startupDiagnosticTask = Task { [weak self] in
+            let started = Date()
+            var lastPhase = "no checkpoint received (extension or shared Keychain unavailable)"
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                guard let self, self.startupDiagnosticAttempt == attempt else { return }
+                let report = await Task.detached(priority: .utility) { TunnelStartupReport.read(attempt: attempt) }.value
+                guard !Task.isCancelled, self.startupDiagnosticAttempt == attempt else { return }
+                if let report, report.phase != lastPhase {
+                    lastPhase = report.phase
+                    SharedLogger.shared.log("[STARTUP extension] " + lastPhase)
+                }
+                let current = self.manager?.connection.status
+                if current == .connected || current == .disconnected || current == .invalid { return }
+                if Date().timeIntervalSince(started) >= 150 {
+                    let message = "VPN не запустился за 150 секунд. Этап: " + lastPhase
+                    SharedLogger.shared.log("[STARTUP timeout] " + message)
+                    self.errorMessage = message
+                    self.stopTunnelInternally()
+                    return
+                }
+            }
+        }
+    }
+
     private func stopTunnelInternally() {
         SharedLogger.shared.log("[AppDebug] TunnelManager: stopping the tunnel internally (not the user's cancel)")
         manager?.connection.stopVPNTunnel()
@@ -1267,6 +1302,8 @@ class TunnelManager: ObservableObject {
     }
 
     func disconnect() {
+        startupDiagnosticTask?.cancel()
+        startupDiagnosticAttempt = nil
         IOSUpdateConnectionIntent.clear()
         // An attempt still in pre-bootstrap has not reached iOS: cancel the
         // task (its body publishes the notice as it unwinds) — AND still record

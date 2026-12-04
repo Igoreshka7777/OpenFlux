@@ -424,12 +424,29 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - Tunnel Lifecycle
 
+    private var startupDiagnosticAttempt = ""
+    private func startupCheckpoint(_ phase: String) {
+        TunnelStartupReport.write(attempt: startupDiagnosticAttempt, phase: phase)
+        logMsg("[STARTUP] " + phase)
+    }
+
     override func startTunnel(options: [String : NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         backendLock.lock()
         _stopRequested = false
         backendLock.unlock()
         // App updates are presented in the main app and must not stop or block VPN traffic.
-        self.startAllowedTunnel(options: options, completionHandler: completionHandler)
+        let diagnosticAttempt = ((protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["startup_diagnostic_attempt"] as? String) ?? ""
+        startupDiagnosticAttempt = diagnosticAttempt
+        startupCheckpoint("extension entered startTunnel")
+        self.startAllowedTunnel(options: options) { error in
+            let phase: String
+            if let error {
+                let ns = error as NSError
+                phase = "extension failed: \(ns.domain) code=\(ns.code): \(ns.localizedDescription)"
+            } else { phase = "extension connected" }
+            TunnelStartupReport.write(attempt: diagnosticAttempt, phase: phase)
+            completionHandler(error)
+        }
     }
 
     private func startAllowedTunnel(options: [String : NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -576,6 +593,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // cookie is intentionally NOT in proxy_config (so it never persists in
         // the VPN providerConfiguration). With it set, GetVKCreds uses ONLY the
         // cookie path. If disabled, force it off (the process may be reused).
+        startupCheckpoint("reading VK session from Keychain")
         let useCookieAuth = (config["use_cookie_auth"] as? Bool) ?? false
         let cookieLinks = (config["vk_cookie_links"] as? [String]) ?? []
         let cookieLinksJSON = (try? String(data: JSONSerialization.data(withJSONObject: cookieLinks), encoding: .utf8)) ?? "[]"
@@ -584,6 +602,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(VPNError.vkAccountRequired)
             return
         }
+        startupCheckpoint("VK session available; starting backend")
         cookie.withCString { cptr in
             cookieLinksJSON.withCString { lptr in wgSetVKCookieAuth(1, cptr, lptr) }
         }
@@ -605,6 +624,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
+            self.startupCheckpoint("backend started; waiting for TURN connection (120s)")
             let ready = backend.waitReady(timeoutMs: 120_000)
             switch ready {
             case 1:
@@ -749,6 +769,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.logMsg("setTunnelNetworkSettings: applying "
                     + (initialDirect ? "DIRECT routes (the profile says so)" : "full routes")
                     + " (single shot)")
+                self.startupCheckpoint("applying tunnel network settings")
                 self.setTunnelNetworkSettings(finalSettings) { error in
                     if let error = error {
                         self.failStart(backend, at: "setTunnelNetworkSettings", line: "setTunnelNetworkSettings ERROR: \(error)",

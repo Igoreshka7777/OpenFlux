@@ -7,8 +7,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "2.1.7"
-    CURRENT_PROJECT_VERSION: 505
+    MARKETING_VERSION: "2.1.8"
+    CURRENT_PROJECT_VERSION: 506
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
 
@@ -156,6 +156,7 @@ targets:
       # the extension too: it has its OWN signature, and app/extension can
       # disagree, which is itself a finding worth logging.
       - path: VKTurnProxy/AppEntitlements.swift
+      - path: VKTurnProxy/TunnelStartupReport.swift
       # TunnelMTU.swift РІР‚вЂќ the MTU bounds. The extension clamps again at the
       # sink: providerConfiguration carries whatever ended up in UserDefaults,
       # and an imported backup is not a trusted source.
