@@ -64,6 +64,10 @@ jobs:
         run: |
           swiftc VKTurnProxy/VKTurnProxy/VKLoginCookies.swift tools/vklogincheck/main.swift -o "$RUNNER_TEMP/vklogincheck"
           "$RUNNER_TEMP/vklogincheck"
+      - name: Check VK session handoff to VPN extension
+        run: |
+          swiftc VKTurnProxy/VKTurnProxy/VKSessionHandoff.swift tools/vksessioncheck/main.swift -o "$RUNNER_TEMP/vksessioncheck"
+          "$RUNNER_TEMP/vksessioncheck"
       - name: Check iOS update and payment policy
         run: |
           swiftc VKTurnProxy/VKTurnProxy/IOSUpdatePolicy.swift tools/updatecheck/main.swift -o "$RUNNER_TEMP/updatecheck"

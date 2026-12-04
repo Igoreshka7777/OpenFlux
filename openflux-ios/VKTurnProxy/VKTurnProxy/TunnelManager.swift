@@ -1241,7 +1241,18 @@ class TunnelManager: ObservableObject {
             // start's completion names it (DisconnectReason).
             try Task.checkCancellation()
             SharedLogger.shared.log("[STARTUP] Calling iOS startVPNTunnel")
-            try manager.connection.startVPNTunnel()
+            // The app's successful VK probe does not prove the extension can
+            // read this process's Keychain after third-party re-signing.
+            // Pass the current session through iOS's per-start channel, never
+            // through the persisted VPN configuration.
+            guard config.useCookieAuth, let session = VKCookieStore.load(),
+                  let startOptions = VKSessionHandoff.make(cookieHeader: session.cookieHeader,
+                                                          expiry: session.expiry,
+                                                          attempt: diagnosticAttempt) else {
+                throw NSError(domain: "OpenFlux.VKSession", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Вход VK не сохранён или истёк. Войдите в VK ещё раз."])
+            }
+            try manager.connection.startVPNTunnel(options: startOptions)
             monitorStartup(attempt: diagnosticAttempt)
             attemptStartedTunnel = true
     }

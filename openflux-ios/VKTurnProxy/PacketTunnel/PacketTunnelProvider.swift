@@ -593,11 +593,24 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // cookie is intentionally NOT in proxy_config (so it never persists in
         // the VPN providerConfiguration). With it set, GetVKCreds uses ONLY the
         // cookie path. If disabled, force it off (the process may be reused).
-        startupCheckpoint("reading VK session from Keychain")
+        startupCheckpoint("reading VK session")
         let useCookieAuth = (config["use_cookie_auth"] as? Bool) ?? false
         let cookieLinks = (config["vk_cookie_links"] as? [String]) ?? []
         let cookieLinksJSON = (try? String(data: JSONSerialization.data(withJSONObject: cookieLinks), encoding: .utf8)) ?? "[]"
-        guard useCookieAuth, let cookie = VKCookieStore.validCookieHeader() else {
+        let selectedCookie: String?
+        if options?[VKSessionHandoff.optionKey] != nil {
+            // An invalid explicit handoff must never fall back to another
+            // account's older Keychain record. Keep the handoff in memory;
+            // persisting a private extension copy would survive app sign-out.
+            selectedCookie = VKSessionHandoff.read(options, attempt: startupDiagnosticAttempt)?.cookieHeader
+            startupCheckpoint(selectedCookie == nil ? "VK startup session rejected" : "VK startup session received")
+        } else {
+            // Connect On Demand has no options. It still requires the
+            // entitled shared Keychain, and never uses anonymous credentials.
+            selectedCookie = VKCookieStore.validCookieHeader()
+            startupCheckpoint(selectedCookie == nil ? "VK Keychain session unavailable" : "VK Keychain session available")
+        }
+        guard useCookieAuth, let cookie = selectedCookie else {
             logMsg("VK_ACCOUNT_REQUIRED: VPN will not start without an account session")
             completionHandler(VPNError.vkAccountRequired)
             return

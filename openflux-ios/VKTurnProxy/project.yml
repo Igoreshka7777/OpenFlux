@@ -8,7 +8,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "2.1.8"
-    CURRENT_PROJECT_VERSION: 506
+    CURRENT_PROJECT_VERSION: 507
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
 
@@ -145,6 +145,7 @@ targets:
       # the extension too so it can read the logged-in cookie at startTunnel
       # (shared keychain-access-group, same App Group as the rest).
       - path: VKTurnProxy/VKCookieStore.swift
+      - path: VKTurnProxy/VKSessionHandoff.swift
       # DirectRouteSync.swift РІР‚вЂќ the desired/applied/in-flight machine behind
       # DIRECT mode. It lives under VKTurnProxy/ rather than PacketTunnel/ for
       # ONE reason: the extension has no test target, and tools/swiftcheck
