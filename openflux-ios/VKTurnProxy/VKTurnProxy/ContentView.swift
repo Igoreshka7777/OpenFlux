@@ -629,6 +629,28 @@ private struct ActiveServerControls: View {
                     .padding(.horizontal)
             }
 
+            if loginValid {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 24))
+                        .foregroundColor(.green)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("ВКонтакте")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                        Text("Вход выполнен")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(.green)
+                    }
+                    Spacer()
+                }
+                .padding(16)
+                .background(Color.green.opacity(0.08))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.green.opacity(0.35), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .accessibilityElement(children: .combine)
+            }
+
             if buttonAction != .disconnect && !loginValid {
                 OpenFluxVKLoginCard(password: store.activeServer.csqttPassword) {
                     loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil
