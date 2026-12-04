@@ -26,7 +26,7 @@ struct LabLogEvent: Identifiable {
                 continue // An intentional stop is not a failure.
             } else if lower.contains("10 устройств") || lower.contains("call_full") {
                 (severity,key,title,action) = (1,"capacity","В звонке заняты все 10 мест","Ожидаем свободное место. Повтор выполняется автоматически.")
-            } else if lower.contains("app group") && (lower.contains("unavailable") || lower.contains("not entitled")) {
+            } else if lower.contains("delete this app first:") || lower.contains("that means the ipa was re-signed") || lower.contains("[журнал:ограничение]") || (lower.contains("app group") && (lower.contains("unavailable") || lower.contains("not entitled"))) {
                 (severity,key,title,action) = (1,"log-access","Доступен неполный журнал","Часть данных расширения недоступна. Это предупреждение само по себе не означает отказ VPN.")
             } else if lower.contains("dns") && (lower.contains("timeout") || lower.contains("не ответ") || lower.contains("timed out") || lower.contains("недоступ")) {
                 (severity,key,title,action) = (2,"dns","Не удалось определить адрес сервера","Проверяем сеть и повторяем подключение. Если повторяется, сравните Wi-Fi и мобильный интернет.")
@@ -43,12 +43,15 @@ struct LabLogEvent: Identifiable {
             } else if lower.range(of: #"\b(error|failed|failure)\b"#, options: .regularExpression) != nil && !lower.contains("error=0") && !lower.contains("error: nil") && !lower.contains("no error") {
                 (severity,key,title,action) = (2,"other","Сбой подключения","Подробности сохранены ниже. Если повторяется, отправьте журнал в поддержку.")
             } else { continue }
+            // Old os_log entries survive an update. Do not repeat their obsolete
+            // blanket deletion advice inside the new diagnostic cards.
+            let detail = key == "log-access" ? "Общий журнал приложения и VPN-расширения недоступен. Показаны доступные записи. Удалять приложение из-за этого сообщения не нужно; причина отказа VPN определяется отдельно." : redact(line)
             let time = line.range(of: #"\d{2}:\d{2}:\d{2}"#, options: .regularExpression).map { String(line[$0]) } ?? "—"
             if let i = positions[key] {
-                events[i].count += 1; events[i].time = time; events[i].detail = redact(line)
+                events[i].count += 1; events[i].time = time; events[i].detail = detail
             } else {
                 positions[key] = events.count
-                events.append(LabLogEvent(id:key,severity:severity,title:title,action:action,time:time,detail:redact(line)))
+                events.append(LabLogEvent(id:key,severity:severity,title:title,action:action,time:time,detail:detail))
             }
         }
         return events.sorted { $0.severity != $1.severity ? $0.severity > $1.severity : $0.time > $1.time }

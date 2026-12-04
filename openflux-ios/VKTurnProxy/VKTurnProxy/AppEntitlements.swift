@@ -110,15 +110,9 @@ struct AppEntitlements: Sendable {
         This build is NOT entitled to \(required).
         Signed by team \(team)\(e.applicationIdentifier.map { " (app id \($0))" } ?? "").
         App Groups it does have: \(groups).
-        That means the IPA was re-signed by a third party: an App Group belongs to \
-        the team that registered it, so a re-signer cannot carry ours over. Shared \
-        logging, the TURN credential cache and the captured captcha profile are \
-        disabled in this build. Install via TestFlight for a fully working build.
-        DELETE THIS APP FIRST: iOS refuses to install an official build over a \
-        re-signed one, because the signing identity differs — TestFlight only \
-        reports "An error occurred while installing". Deleting the app erases its \
-        settings, so export a Full Backup from Settings beforehand and import it \
-        into the fresh install.
+        [ЖУРНАЛ:ОГРАНИЧЕНИЕ] Общий контейнер журнала недоступен для этой подписи.
+        Часть записей VPN-расширения может отсутствовать. Само это сообщение не доказывает сбой подключения.
+        Удалять приложение не нужно. При проблеме отправьте журнал после попытки подключения.
         """
     }
 
