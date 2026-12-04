@@ -1017,12 +1017,6 @@ func wgRefreshCaptchaURL(tunnelHandle C.int32_t) *C.char {
 // cookie mode the pool spreads conns across each call's relays (~10 per relay).
 // See pkg/proxy/creds_vkcookie.go.
 //
-//export wgSetVKServerLab
-func wgSetVKServerLab(password *C.char) {
-	proxy.SetVKCookieAuth(false, "", nil)
-	proxy.SetServerLab(C.GoString(password))
-}
-
 //export wgSetVKCookieAuth
 func wgSetVKCookieAuth(enabled C.int32_t, cookie *C.char, linksJSON *C.char) {
 	var links []string

@@ -67,27 +67,39 @@ enum VKCookieStore {
     /// Save (upsert) the cookie header + expiry. Overwrites any existing item.
     /// Returns false if the Keychain write fails.
     @discardableResult
-    static func save(cookieHeader: String, expiry: Date) -> Bool {
+    static func save(cookieHeader: String, expiry: Date, scope: String? = nil) -> Bool {
+        guard !cookieHeader.isEmpty, expiry > Date() else { return false }
         let stored = Stored(cookieHeader: cookieHeader, expiry: expiry, savedAt: Date())
         guard let data = try? JSONEncoder().encode(stored) else { return false }
 
-        // Delete-then-add is the simplest correct upsert (avoids attribute-merge
-        // surprises across iOS versions).
-        SecItemDelete(baseQuery() as CFDictionary)
-
-        var add = baseQuery()
-        add[kSecValueData as String] = data
+        // Never delete a working session before its replacement is durable.
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        var status = SecItemUpdate(baseQuery(scope: scope) as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = baseQuery(scope: scope)
+            attributes.forEach { add[$0.key] = $0.value }
+            status = SecItemAdd(add as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                status = SecItemUpdate(baseQuery(scope: scope) as CFDictionary, attributes as CFDictionary)
+            }
+        }
         // AfterFirstUnlock (NOT WhenUnlocked): the extension must read this in
         // the background, possibly while the screen is locked, after the user
         // has unlocked the device at least once since boot.
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(add as CFDictionary, nil)
-        return status == errSecSuccess
+        guard status == errSecSuccess else {
+            SharedLogger.logDiagnostic("VK session save failed (Keychain status \(status)); previous record retained.", category: "Keychain")
+            return false
+        }
+        guard let persisted = load(scope: scope) else { return false }
+        return persisted.cookieHeader == cookieHeader && persisted.expiry > Date()
     }
 
     /// Load the stored cookie, or nil if absent / unreadable.
-    static func load() -> Stored? {
-        var query = baseQuery()
+    static func load(scope: String? = nil) -> Stored? {
+        var query = baseQuery(scope: scope)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
@@ -98,8 +110,8 @@ enum VKCookieStore {
 
     /// Delete the stored cookie (the "Delete saved cookies" button / sign-out).
     @discardableResult
-    static func delete() -> Bool {
-        let status = SecItemDelete(baseQuery() as CFDictionary)
+    static func delete(scope: String? = nil) -> Bool {
+        let status = SecItemDelete(baseQuery(scope: scope) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 
@@ -115,11 +127,11 @@ enum VKCookieStore {
         return s.cookieHeader
     }
 
-    private static func baseQuery() -> [String: Any] {
+    private static func baseQuery(scope: String? = nil) -> [String: Any] {
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: scope.map { "subscription:" + $0 } ?? account,
         ]
         // Absent (not empty) when we aren't entitled to the group — see
         // `accessGroup`. An empty string here would NOT mean "default", it

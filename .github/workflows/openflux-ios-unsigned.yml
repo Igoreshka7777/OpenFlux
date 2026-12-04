@@ -2,7 +2,7 @@ name: OpenFlux iOS unsigned
 
 on:
   push:
-    branches: [codex/ios-496-lab-509]
+    branches: [codex/ios-509-vk-login-510]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'
@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: openflux-ios/go.sum
       - name: Check VPN relay fallback and credential leases
         working-directory: openflux-ios
-        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(Lab|SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
+        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(VKAccountRequired|SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
   ios:
     needs: relay-failover-tests
     runs-on: macos-15-intel
@@ -42,6 +42,10 @@ jobs:
         with:
           go-version-file: openflux-ios/go.mod
           cache-dependency-path: openflux-ios/go.sum
+      - name: Check subscription-bound VK session handoff
+        run: |
+          swiftc VKTurnProxy/VKTurnProxy/VKLinkBinding.swift VKTurnProxy/VKTurnProxy/VKSessionHandoff.swift tools/vklinkcheck/main.swift -o "$RUNNER_TEMP/vklinkcheck"
+          "$RUNNER_TEMP/vklinkcheck"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Check Wi-Fi and cellular recovery event ordering

@@ -576,15 +576,35 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // cookie is intentionally NOT in proxy_config (so it never persists in
         // the VPN providerConfiguration). With it set, GetVKCreds uses ONLY the
         // cookie path. If disabled, force it off (the process may be reused).
-        let useCookieAuth = false
+        let useCookieAuth = true
         let parsed = (try? JSONSerialization.jsonObject(with: Data(proxyConfigJSON.utf8))) as? [String: Any]
-        let labPassword = parsed?["csqtt_password"] as? String ?? ""
-        guard isCSQTT, labPassword.count >= 16 else {
+        let password = parsed?["csqtt_password"] as? String ?? ""
+        guard isCSQTT, let scope = VKLinkBinding.key(password) else {
             completionHandler(VPNError.invalidConfiguration)
             return
         }
-        labPassword.withCString { wgSetVKServerLab($0) }
-        logMsg("[Lab509] Серверный режим; запуск старого ядра 496")
+        let attempt = config["vk_start_attempt"] as? String ?? ""
+        let handed = VKSessionHandoff.read(options, attempt: attempt, subscription: scope)
+        let cookie: String
+        if let handed {
+            cookie = handed.cookieHeader
+            _ = VKLinkSession.save(password, cookie: cookie, expiry: handed.expiry)
+            logMsg("[VK510] Вход получен от приложения для выбранной подписки")
+        } else if options?[VKSessionHandoff.optionKey] != nil {
+            logMsg("[VK510] Отклонена неверная передача входа")
+            completionHandler(VPNError.invalidConfiguration)
+            return
+        } else if let saved = VKLinkSession.load(password) {
+            cookie = saved.cookieHeader
+            logMsg("[VK510] Восстановлен вход для этой подписки")
+        } else {
+            logMsg("[VK510] Нет входа VK для этой подписки; откройте приложение")
+            completionHandler(VPNError.invalidConfiguration)
+            return
+        }
+        let links = config["vk_cookie_links"] as? [String] ?? []
+        let linksJSON = (try? String(data: JSONSerialization.data(withJSONObject: links), encoding: .utf8)) ?? "[]"
+        cookie.withCString { c in linksJSON.withCString { links in wgSetVKCookieAuth(1, c, links) } }
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
         let (started, code) = TunnelBackend.start(csqtt: isCSQTT, proxyConfigJSON: proxyConfigJSON)

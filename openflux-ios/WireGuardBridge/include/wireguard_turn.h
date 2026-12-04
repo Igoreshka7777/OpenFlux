@@ -149,7 +149,6 @@ void wgSetTimezoneOffset(int offsetSeconds);
 /// @param cookie  Raw Cookie header ("remixsid=…; p=…"); "" when disabling
 /// @param links_json JSON array of call links — the cookie pool spreads conns
 ///        across each call's relays (~10 per relay). "" / "[]" = none.
-void wgSetVKServerLab(const char *password);
 void wgSetVKCookieAuth(int32_t enabled, const char *cookie, const char *links_json);
 
 /// Set the force-legacy-captcha diagnostic flag (Settings › Advanced ›

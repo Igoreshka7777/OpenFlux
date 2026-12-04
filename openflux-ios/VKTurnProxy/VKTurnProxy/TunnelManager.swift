@@ -169,7 +169,7 @@ extension TunnelConfig {
             uplinkSynthSec: d.integer(forKey: "uplinkSynthSec"),
             memstatsFastTicks: d.bool(forKey: "memstatsFastTicks"),
             uplinkPaceKiB: UplinkPace.stored(in: d),
-            useCookieAuth: false,
+            useCookieAuth: true,
             numConnections: s.numConnections,
             credPoolCooldownSeconds: s.credPoolCooldownSeconds,
             turnServerOverride: turnOv?.host,
@@ -470,7 +470,7 @@ class TunnelManager: ObservableObject {
         // DNS has no dependency on account status. Overlap it with verification,
         // but still gate all tunnel startup on the existing access checks.
         let startupDNS = Task.detached(priority: .userInitiated) { [self] in
-            [String: [String]]()
+            config.useCsqtt ? self.resolveVKHosts() : [:]
         }
         defer { startupDNS.cancel() }
         if attemptCancelled() { return }
@@ -529,7 +529,7 @@ class TunnelManager: ObservableObject {
             if !vkHostIPs.isEmpty {
                 SharedLogger.shared.log("[AppDebug] TunnelManager.connect: pre-resolved VK hosts: \(vkHostIPs)")
             } else {
-                SharedLogger.shared.log("[Lab509] Данные VK запрашиваются сервером")
+                SharedLogger.shared.log("[VK510] Проверка сети VK")
             }
             // DIAGNOSTIC (build 168): which local SOURCE does the kernel pick
             // for a VK IPv4 destination (or EADDRNOTAVAIL if none) — the true
@@ -565,21 +565,34 @@ class TunnelManager: ObservableObject {
                 errorMessage = "Вставьте личную ссылку OpenFlux для теста."
                 return
             }
-            config.csqttPassword.withCString { wgSetVKServerLab($0) }
+            guard let session = VKLinkSession.load(config.csqttPassword) else {
+                errorMessage = "Войдите в VK для этой подписки."
+                return
+            }
+            configureVKSession(session.cookieHeader, config: config)
             var seededTURN: (address: String, username: String, password: String)? = nil
-            switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
+            let hostsJSON = (try? String(data: JSONSerialization.data(withJSONObject: vkHostIPs), encoding: .utf8)) ?? ""
+            switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: hostsJSON) {
             case .ok(let addr, let user, let pass):
                 seededTURN = (addr, user, pass)
-                SharedLogger.shared.log("[Lab509] Сервер выдал данные подключения")
+                SharedLogger.shared.log("[VK510] Личный вход VK проверен; данные подключения получены")
+            case .cookieRejected:
+                VKLinkSession.delete(config.csqttPassword)
+                errorMessage = "VK отклонил сохранённый вход. Войдите заново."
+                return
             default:
-                errorMessage = "Тестовый сервер не выдал данные подключения. Нажмите подключить ещё раз."
+                errorMessage = "VK не выдал данные подключения. Проверьте сеть и повторите попытку."
                 return
             }
             if attemptCancelled() { return }
 
+            guard VKLinkSession.load(config.csqttPassword)?.cookieHeader == session.cookieHeader else {
+                errorMessage = "Вход VK изменился. Нажмите подключить ещё раз."
+                return
+            }
             guard let seeded = seededTURN else {
                 SharedLogger.shared.log("[AppDebug] pre-bootstrap: exhausted 5 attempts without success")
-                errorMessage = "Тестовый сервер не выдал данные подключения."
+                errorMessage = "Не удалось получить данные подключения VK."
                 return
             }
 
@@ -663,11 +676,18 @@ class TunnelManager: ObservableObject {
         case failed
     }
 
+    private func configureVKSession(_ cookie: String, config: TunnelConfig) {
+        let links = config.cookieLinks.isEmpty ? [config.vkLink] : config.cookieLinks
+        let json = (try? String(data: JSONSerialization.data(withJSONObject: links), encoding: .utf8)) ?? "[]"
+        cookie.withCString { c in json.withCString { links in wgSetVKCookieAuth(1, c, links) } }
+    }
+
     private func probeFreshCredWithoutUI(config: TunnelConfig) async -> UIlessProbe {
         let linkID = URL(string: config.vkLink)?.lastPathComponent ?? ""
 
         guard config.useCsqtt, config.csqttPassword.count >= 16 else { return .failed }
-        config.csqttPassword.withCString { wgSetVKServerLab($0) }
+        guard let session = VKLinkSession.load(config.csqttPassword) else { return .failed }
+        configureVKSession(session.cookieHeader, config: config)
 
         switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
         case .ok(let addr, let user, let pass):
@@ -913,7 +933,9 @@ class TunnelManager: ObservableObject {
             let proto = NETunnelProviderProtocol()
             proto.providerBundleIdentifier = "org.igoreshka7777.openflux.lab.tunnel"
             proto.serverAddress = serverAddress
+            let vkAttempt = UUID().uuidString
             proto.providerConfiguration = [
+                "vk_start_attempt": vkAttempt,
                 HotspotCompatibility.configurationKey: hotspotCompatibility,
                 "wg_config": wgConfig,
                 // WHICH profile this session is running. The extension ignores
@@ -1002,7 +1024,14 @@ class TunnelManager: ObservableObject {
             // prevent the start: past this line the stop goes to iOS and the
             // start's completion names it (DisconnectReason).
             try Task.checkCancellation()
-            try manager.connection.startVPNTunnel()
+            guard let session = VKLinkSession.load(config.csqttPassword),
+                  let scope = VKLinkBinding.key(config.csqttPassword),
+                  let options = VKSessionHandoff.make(cookieHeader: session.cookieHeader, expiry: session.expiry,
+                                                      attempt: vkAttempt, subscription: scope) else {
+                errorMessage = "Войдите в VK для этой подписки."
+                return
+            }
+            try manager.connection.startVPNTunnel(options: options)
             attemptStartedTunnel = true
     }
 

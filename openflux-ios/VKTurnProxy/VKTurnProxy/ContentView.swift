@@ -490,6 +490,9 @@ struct OpenFluxAccessPortal: UIViewRepresentable {
 /// link that writes no `vkLink` (freeturn://, or an unchanged call link) left
 /// Connect greyed out on a config that had just become valid.
 private struct ActiveServerControls: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var loginValid = false
+
     @AppStorage("showVKCommunityCard") private var showCommunityCard = true
     @ObservedObject private var store = ServerStore.shared
     @State private var buttonIgnited = false
@@ -626,6 +629,11 @@ private struct ActiveServerControls: View {
                     .padding(.horizontal)
             }
 
+            if buttonAction != .disconnect && !loginValid {
+                OpenFluxVKLoginCard(password: store.activeServer.csqttPassword) {
+                    loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil
+                }.id(VKLinkBinding.key(store.activeServer.csqttPassword) ?? "missing")
+            } else {
             // Connect / Disconnect button
             Button(action: {
                 if buttonAction == .disconnect {
@@ -684,6 +692,8 @@ private struct ActiveServerControls: View {
                 .foregroundColor(Color(red: 0.59, green: 0.56, blue: 0.59))
                 .multilineTextAlignment(.center)
 
+            }
+
             OpenFluxGetLinkButton()
             if showCommunityCard && !buttonIgnited && !tunnel.preBootstrapInProgress &&
                 (tunnel.status == .disconnected || tunnel.status == .invalid) {
@@ -691,6 +701,11 @@ private struct ActiveServerControls: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .onAppear { loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil }
+        .onChange(of: store.activeServer.csqttPassword) { _ in loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil }
+        .onChange(of: scenePhase) { phase in if phase == .active { loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil } }
+        .onChange(of: tunnel.errorMessage) { _ in loginValid = VKLinkSession.load(store.activeServer.csqttPassword) != nil }
+
     }
 }
 
@@ -1218,10 +1233,17 @@ struct SettingsView: View {
         // VK account login — embedded WKWebView. On success, harvest remixsid+p
         // into the Keychain (VKCookieStore); the status row flips to Active.
         .sheet(isPresented: $showVKAuthLogin) {
-            VKAuthWebView { result in
+            let loginPassword = ServerStore.shared.activeServer.csqttPassword
+            VKAuthWebView(freshLogin: true) { result in
                 showVKAuthLogin = false
                 if case let .harvested(cookieHeader, expiry) = result {
-                    VKCookieStore.save(cookieHeader: cookieHeader, expiry: expiry)
+                    guard ServerStore.shared.activeServer.csqttPassword == loginPassword,
+                          VKLinkSession.save(loginPassword, cookie: cookieHeader, expiry: expiry) else {
+                        alertTitle = "Вход не сохранён"
+                        alertMessage = "Проверьте выбранную ссылку и повторите вход."
+                        return
+                    }
+                    VKCookieStore.delete()
                     refreshVKCookieInfo()
                 }
             }
@@ -1263,7 +1285,7 @@ struct SettingsView: View {
         .onChange(of: vkAuthEnabled) { enabled in
             // Non-destructive: do NOT clamp the stored Connections value — the cap
             // is applied to the EFFECTIVE conn count at connect (see ContentView).
-            if enabled && !VKCookieStore.isValid() {
+            if enabled && VKLinkSession.load(ServerStore.shared.activeServer.csqttPassword) == nil {
                 showVKAuthLogin = true
             }
         }
@@ -1397,11 +1419,13 @@ struct SettingsView: View {
     }
 
     private func refreshVKCookieInfo() {
-        vkCookieInfo = VKCookieStore.load()
+        vkCookieInfo = VKLinkSession.load(ServerStore.shared.activeServer.csqttPassword)
     }
 
     private func handleDeleteCookies() {
+        VKLinkSession.delete(ServerStore.shared.activeServer.csqttPassword)
         VKCookieStore.delete()
+        VKAuthBrowserSession.clear()
         refreshVKCookieInfo()
         alertTitle = "Сессия удалена"
         alertMessage = "Сохранённый вход VK удалён."
