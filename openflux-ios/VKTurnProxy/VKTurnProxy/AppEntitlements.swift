@@ -11,7 +11,7 @@
 // because an App Store-signed build cannot be installed outside the App Store
 // and a NetworkExtension cannot be signed with a free Apple ID. The re-signer
 // substitutes its own team, App ID and App Groups — our
-// `group.org.igoreshka7777.openflux.lab` is simply not among them, since an App Group is
+// `group.org.igoreshka7777.openflux` is simply not among them, since an App Group is
 // globally unique and owned by the team that registered it. Everything that
 // crosses the app↔extension boundary through that container then fails
 // silently: no vpn.log, no cred cache, no captured captcha profile. Verified
@@ -25,7 +25,7 @@
 // which turns an unactionable bug report into a self-diagnosing one.
 //
 // This is DIAGNOSTIC ONLY. Nothing here changes which container we use; we
-// still ask for `group.org.igoreshka7777.openflux.lab` and degrade when it is absent.
+// still ask for `group.org.igoreshka7777.openflux` and degrade when it is absent.
 //
 // Implementation notes
 // --------------------
@@ -46,7 +46,7 @@
 import Foundation
 
 struct AppEntitlements: Sendable {
-    /// e.g. "TEAMID.org.igoreshka7777.openflux.lab". The part before the first dot is
+    /// e.g. "TEAMID.org.igoreshka7777.openflux". The part before the first dot is
     /// the team; the rest must equal the bundle id for NE IPC to be permitted.
     let applicationIdentifier: String?
     let teamIdentifier: String?

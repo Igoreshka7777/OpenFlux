@@ -62,7 +62,7 @@ enum SubscriptionAPI {
 
 enum SubscriptionNotices {
     private static var preferences: UserDefaults {
-        UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab") ?? .standard
+        UserDefaults(suiteName: "group.org.igoreshka7777.openflux") ?? .standard
     }
     private static func identifier(_ password: String) -> String {
         "openflux-expiry-" + SHA256.hash(data: Data(password.utf8)).map { String(format: "%02x", $0) }.joined()
