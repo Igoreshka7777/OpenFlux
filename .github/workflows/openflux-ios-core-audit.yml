@@ -1,0 +1,27 @@
+name: OpenFlux iOS full core audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: openflux-ios/go.mod
+          cache-dependency-path: openflux-ios/go.sum
+      - name: Run complete relay and proxy tests with race detector
+        working-directory: openflux-ios
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -race -json ./pkg/csqtt ./pkg/proxy -count=1 -timeout=5m | tee core-audit.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OpenFlux-core-audit
+          path: openflux-ios/core-audit.jsonl
+          retention-days: 7
