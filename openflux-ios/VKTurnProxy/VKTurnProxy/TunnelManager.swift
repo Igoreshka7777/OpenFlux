@@ -114,6 +114,8 @@ final class TunnelLiveStats: ObservableObject {
     @Published var statsChannelDown = false
     @Published var txRate: Double = 0  // bytes/sec
     @Published var rxRate: Double = 0  // bytes/sec
+    @Published var internetVerified = false
+    @Published var connectionMessage = "Подключить"
     @Published var internetRTTms: Double = 0  // ms, TCP connect to 1.1.1.1
 }
 
@@ -412,6 +414,52 @@ class TunnelManager: ObservableObject {
         await connect(config: TunnelConfig.make(for: server))
     }
 
+    private var recoveryTask: Task<Void, Never>?
+    private var recoveryWanted: UUID?
+    private var recoveryAttempts = 0
+    private var healthFailures = 0
+    private var lastHealthyRX: Int64 = 0
+    private var healthEpoch = UUID()
+    private var lastRecovery = Date.distantPast
+
+    private func startRecoveryWatch() {
+        guard recoveryTask == nil else { return }
+        recoveryTask = Task { @MainActor [weak self] in
+            var startingSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, let self else { break }
+                guard let wanted = self.recoveryWanted,
+                      ServerStore.shared.activeServer.id == wanted else { break }
+                let active = ServerStore.shared.activeServer
+                if SubscriptionMonitor.shared.entries[active.csqttPassword]?.status.expired == true {
+                    self.recoveryWanted = nil
+                    self.live.connectionMessage = "Подписка закончилась"
+                    break
+                }
+                if self.status == .connected { startingSince = nil; continue }
+                if self.status == .connecting || self.status == .reasserting {
+                    if startingSince == nil { startingSince = Date() }
+                    if Date().timeIntervalSince(startingSince!) > 90 {
+                        self.live.connectionMessage = "Перезапускаем зависшее подключение"
+                        self.manager?.connection.stopVPNTunnel()
+                        startingSince = nil
+                    }
+                    continue
+                }
+                guard !self.preBootstrapInProgress, self.status == .disconnected || self.status == .invalid else { continue }
+                let delay = LabRecoveryPolicy.retryDelay(attempt: self.recoveryAttempts)
+                guard Date().timeIntervalSince(self.lastRecovery) >= delay else { continue }
+                self.recoveryAttempts += 1
+                self.lastRecovery = Date()
+                self.live.connectionMessage = "Восстанавливаем связь · попытка \(self.recoveryAttempts)"
+                SharedLogger.shared.log("[Восстановление] Повторное подключение, попытка \(self.recoveryAttempts)")
+                await self.connect(config: TunnelConfig.make(for: active))
+            }
+            if !Task.isCancelled { self?.recoveryTask = nil }
+        }
+    }
+
     func connect(config: TunnelConfig) async {
         // Single-flight: if a connect() is already running (probe loop in
         // progress), drop the new request. Without this, repeatedly tapping
@@ -422,6 +470,12 @@ class TunnelManager: ObservableObject {
             SharedLogger.shared.log("[AppDebug] TunnelManager.connect: already in progress, ignoring duplicate")
             return
         }
+        recoveryWanted = config.serverID ?? ServerStore.shared.activeServer.id
+        startRecoveryWatch()
+        healthEpoch = UUID()
+        live.internetVerified = false
+        live.connectionMessage = "Получаем данные подключения"
+        LabIdentity.session = UUID().uuidString
         errorMessage = nil
         // 🚨 The attempt starts HERE, not when iOS first reports `.connecting`.
         // Pre-bootstrap runs for seconds before that, and clearing the slot on
@@ -565,14 +619,14 @@ class TunnelManager: ObservableObject {
                 errorMessage = "Вставьте личную ссылку OpenFlux для теста."
                 return
             }
-            config.csqttPassword.withCString { wgSetVKServerLab($0) }
+            LabIdentity.configure(config.csqttPassword)
             var seededTURN: (address: String, username: String, password: String)? = nil
             switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
             case .ok(let addr, let user, let pass):
                 seededTURN = (addr, user, pass)
                 SharedLogger.shared.log("[Lab509] Сервер выдал данные подключения")
             default:
-                errorMessage = "Тестовый сервер не выдал данные подключения. Нажмите подключить ещё раз."
+                errorMessage = "Не удалось получить данные подключения. Повторим автоматически."
                 return
             }
             if attemptCancelled() { return }
@@ -667,7 +721,7 @@ class TunnelManager: ObservableObject {
         let linkID = URL(string: config.vkLink)?.lastPathComponent ?? ""
 
         guard config.useCsqtt, config.csqttPassword.count >= 16 else { return .failed }
-        config.csqttPassword.withCString { wgSetVKServerLab($0) }
+        LabIdentity.configure(config.csqttPassword)
 
         switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
         case .ok(let addr, let user, let pass):
@@ -920,6 +974,8 @@ class TunnelManager: ObservableObject {
                 // both keys; they exist so that an app relaunched over a live
                 // tunnel can say what it is connected TO instead of naming
                 // whatever happens to be selected. → SessionServer.swift.
+                "lab_device": LabIdentity.device,
+                "lab_session": LabIdentity.session,
                 "server_id": config.serverID?.uuidString ?? "",
                 "server_name": config.serverName,
                 "proxy_config": proxyConfig,
@@ -1031,6 +1087,14 @@ class TunnelManager: ObservableObject {
     }
 
     func disconnect() {
+        recoveryWanted = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        healthEpoch = UUID()
+        live.internetVerified = false
+        live.connectionMessage = "Отключено"
+        recoveryAttempts = 0
+
         IOSUpdateConnectionIntent.clear()
         // An attempt still in pre-bootstrap has not reached iOS: cancel the
         // task (its body publishes the notice as it unwinds) — AND still record
@@ -1866,8 +1930,7 @@ class TunnelManager: ObservableObject {
     private static func failureText(_ prefix: String?, _ error: Error) -> String {
         let ns = error as NSError
         let ent = AppEntitlements.current
-        let onScreen = prefix.map { "\($0): \(error.localizedDescription)" }
-                    ?? error.localizedDescription
+        let onScreen = "Не удалось подключиться. Проверяем сеть и повторяем попытку. Код: \(ns.code)."
 
         let headline: String?
         let detail: String?
@@ -2048,6 +2111,10 @@ class TunnelManager: ObservableObject {
                 let deathGeneration = self.disconnectGate.observe(newStatus)
                 switch newStatus {
                 case .connected:
+                    self.live.internetVerified = false
+                    self.live.connectionMessage = "Проверяем интернет"
+                    self.healthFailures = 0
+                    self.measureInternetRTT()
                     // Stamp the moment we first reach .connected so StatsView
                     // can render a live uptime via TimelineView. Don't reset
                     // on .connecting/.reasserting cycles inside an existing
@@ -2087,6 +2154,8 @@ class TunnelManager: ObservableObject {
                         self.stopCaptchaAutoRefresh()
                     }
                 case .connecting, .reasserting:
+                    self.live.internetVerified = false
+                    self.live.connectionMessage = newStatus == .reasserting ? "Восстанавливаем связь" : "Подключаемся"
                     // CRITICAL for Step 4 architecture (deferred-setTunnelNetworkSettings):
                     // When the PoW auto-solver fails on a captcha it can't crack, the
                     // proxy goroutine surfaces the captcha redirect_uri via get_stats
@@ -2105,6 +2174,9 @@ class TunnelManager: ObservableObject {
                     // we go through bootstrap again and may need a fresh captcha.
                     self.startStatsPolling(reset: false)
                 case .disconnected, .invalid:
+                    self.healthEpoch = UUID()
+                    self.live.internetVerified = false
+                    if self.recoveryWanted != nil { self.live.connectionMessage = "Связь прервана · повторяем" }
                     // Terminal states — full cleanup
                     self.stopStatsPolling()
                     self.resetCaptchaState()
@@ -2532,53 +2604,48 @@ class TunnelManager: ObservableObject {
         }
     }
 
+    private var internetCheckRunning = false
     private func measureInternetRTT() {
-        let start = CFAbsoluteTimeGetCurrent()
-        let connection = NWConnection(
-            host: NWEndpoint.Host("1.1.1.1"),
-            port: NWEndpoint.Port(integerLiteral: 443),
-            using: .tcp
-        )
-        let queue = DispatchQueue(label: "rtt-ping")
-        var done = false
-        connection.stateUpdateHandler = { [weak self] state in
-            guard !done else { return }
-            switch state {
-            case .ready:
-                done = true
-                let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
-                connection.cancel()
-                self?.publishInternetRTT(.connected(milliseconds: elapsed))
-            case .failed(_):
-                done = true
-                connection.cancel()
-                self?.publishInternetRTT(.failed)
-            case .cancelled:
-                done = true
-            default:
-                break
-            }
-        }
-        connection.start(queue: queue)
-
-        // Timeout after 5 seconds. A connect that is still `.waiting` by then (no
-        // route, a dead tunnel) never reaches `.failed` — this is where a dead
-        // tunnel is SEEN, and the box must say so (InternetRTTReading).
-        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
-            if !done {
-                done = true
-                connection.cancel()
-                self?.publishInternetRTT(.timedOut)
-            }
-        }
-    }
-
-    /// Every outcome of a measurement reaches the box through the one rule — a
-    /// failed or timed-out connect CLEARS it, it never leaves the last good
-    /// value standing.
-    private nonisolated func publishInternetRTT(_ outcome: InternetRTTReading.Outcome) {
+        guard status == .connected, !internetCheckRunning else { return }
+        internetCheckRunning = true
+        let epoch = healthEpoch
+        let started = Date()
         Task { @MainActor [weak self] in
-            self?.live.internetRTTms = InternetRTTReading.value(after: outcome)
+            guard let self else { return }
+            defer { self.internetCheckRunning = false }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 6
+            configuration.timeoutIntervalForResource = 8
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+            var request = URLRequest(url: URL(string: "https://1.1.1.1/cdn-cgi/trace")!)
+            request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            let success: Bool
+            do {
+                let (data, response) = try await session.data(for: request)
+                success = (response as? HTTPURLResponse)?.statusCode == 200 &&
+                    data.count < 8192 && String(data: data, encoding: .utf8)?.contains("ip=") == true
+            } catch { success = false }
+            guard self.healthEpoch == epoch, self.status == .connected else { return }
+            self.live.internetVerified = success
+            self.live.internetRTTms = success ? Date().timeIntervalSince(started)*1000 : 0
+            if success {
+                self.healthFailures = 0
+                self.recoveryAttempts = 0
+                self.live.connectionMessage = "Подключено · интернет работает"
+            } else {
+                self.healthFailures += 1
+                self.live.connectionMessage = "Интернет не отвечает · проверяем связь"
+                // A blocked test endpoint alone must not interrupt useful traffic.
+                let received = self.live.stats.rxBytes
+                if LabRecoveryPolicy.restartAfterFailedChecks(failures: self.healthFailures, received: received, previous: self.lastHealthyRX, wanted: self.recoveryWanted != nil, sinceRestart: Date().timeIntervalSince(self.lastRecovery)) {
+                    self.lastRecovery = Date()
+                    self.live.connectionMessage = "Восстанавливаем передачу данных"
+                    SharedLogger.shared.log("[Восстановление] Три проверки не пройдены и нет входящего трафика; перезапуск")
+                    self.manager?.connection.stopVPNTunnel()
+                }
+            }
+            self.lastHealthyRX = self.live.stats.rxBytes
         }
     }
 

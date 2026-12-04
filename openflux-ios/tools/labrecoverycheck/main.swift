@@ -1,0 +1,10 @@
+import Foundation
+precondition(LabRecoveryPolicy.retryDelay(attempt: 0) == 1)
+precondition(LabRecoveryPolicy.retryDelay(attempt: 100) == 30)
+precondition(LabRecoveryPolicy.retryDelay(attempt: -10) == 1)
+precondition(!LabRecoveryPolicy.restartAfterFailedChecks(failures: 2, received: 0, previous: 0, wanted: true, sinceRestart: 120))
+precondition(!LabRecoveryPolicy.restartAfterFailedChecks(failures: 5, received: 100, previous: 0, wanted: true, sinceRestart: 120))
+precondition(!LabRecoveryPolicy.restartAfterFailedChecks(failures: 5, received: 0, previous: 0, wanted: false, sinceRestart: 120))
+precondition(!LabRecoveryPolicy.restartAfterFailedChecks(failures: 5, received: 0, previous: 0, wanted: true, sinceRestart: 30))
+precondition(LabRecoveryPolicy.restartAfterFailedChecks(failures: 3, received: 0, previous: 0, wanted: true, sinceRestart: 120))
+print("Lab recovery: 8 boundary checks passed")

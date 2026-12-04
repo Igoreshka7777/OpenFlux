@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const labEndpoint = "https://open-flux.ru/_openflux-ios-lab/credentials"
+const labEndpoint = "https://open-flux.ru/_openflux-ios-recovery/credentials"
 
 var serverLabFetch sync.Mutex
 
@@ -23,13 +23,17 @@ var serverLab struct {
 	sync.Mutex
 	enabled bool
 	token   string
+	device  string
+	session string
 	cached  *TURNCreds
 	expires int64
 }
 
 // Explicit private test mode. The VK session stays on the owner's server.
 // A domain-separated key authorizes only the allowlisted test subscription.
-func SetServerLab(password string) {
+func SetServerLab(password string) { SetServerLabIdentity(password, "", "") }
+
+func SetServerLabIdentity(password, device, session string) {
 	serverLab.Lock()
 	defer serverLab.Unlock()
 	sum := sha256.Sum256([]byte("openflux-ios-lab-v1:" + password))
@@ -37,12 +41,14 @@ func SetServerLab(password string) {
 	if len(password) < 16 {
 		token = ""
 	}
-	if token != serverLab.token {
+	if token != serverLab.token || device != serverLab.device || session != serverLab.session {
 		serverLab.cached = nil
 		serverLab.expires = 0
 	}
 	serverLab.enabled = true
 	serverLab.token = token
+	serverLab.device = device
+	serverLab.session = session
 }
 
 func serverLabCredentials() (*TURNCreds, error, bool) {
@@ -65,18 +71,18 @@ func serverLabCredentials() (*TURNCreds, error, bool) {
 		serverLab.Unlock()
 		return &copy, nil, true
 	}
-	token := serverLab.token
+	token, device, session := serverLab.token, serverLab.device, serverLab.session
 	serverLab.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	client := &http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	creds, expires, err := fetchLabTicket(ctx, client, labEndpoint, token, time.Now().Unix())
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	creds, expires, err := fetchLabTicketIdentity(ctx, client, labEndpoint, token, device, session, time.Now().Unix())
 	if err != nil {
 		return nil, err, true
 	}
 	serverLab.Lock()
 	defer serverLab.Unlock()
-	if token != serverLab.token || expires <= time.Now().Unix()+30 {
+	if token != serverLab.token || session != serverLab.session || expires <= time.Now().Unix()+30 {
 		return nil, errors.New("Lab session changed or expired during request"), true
 	}
 	serverLab.cached = creds
@@ -87,18 +93,27 @@ func serverLabCredentials() (*TURNCreds, error, bool) {
 }
 
 func fetchLabTicket(ctx context.Context, client *http.Client, endpoint, token string, now int64) (*TURNCreds, int64, error) {
+	return fetchLabTicketIdentity(ctx, client, endpoint, token, "", "", now)
+}
+
+func fetchLabTicketIdentity(ctx context.Context, client *http.Client, endpoint, token, device, session string, now int64) (*TURNCreds, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return nil, 0, errors.New("Lab request invalid")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-OpenFlux-Device", device)
+	req.Header.Set("X-OpenFlux-Session", session)
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, 0, errors.New("Lab server unavailable")
+		return nil, 0, errors.New("Сервер не отвечает: проверяем DNS и сеть, затем повторяем")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("Lab server HTTP %d", res.StatusCode)
+		if res.StatusCode == 409 {
+			return nil, 0, errors.New("В звонке уже 10 устройств. Ожидаем свободное место.")
+		}
+		return nil, 0, fmt.Errorf("Сервер подключения временно недоступен (HTTP %d)", res.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 16385))
 	if err != nil || len(data) > 16384 {
@@ -120,4 +135,37 @@ func fetchLabTicket(ctx context.Context, client *http.Client, endpoint, token st
 	}
 	ticket.Turn.Address = ticket.Turn.Addresses[0]
 	return &ticket.Turn, ticket.Expires, nil
+}
+
+// Release only the captured generation, after the old backend stopped. A late
+// release cannot evict a new session on the same phone.
+func ReleaseServerLab() {
+	serverLab.Lock()
+	token, device, session := serverLab.token, serverLab.device, serverLab.session
+	serverLab.cached = nil
+	serverLab.expires = 0
+	serverLab.Unlock()
+	if device == "" || session == "" {
+		return
+	}
+	go func() {
+		for i := 0; i < 3; i++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(labEndpoint, "credentials")+"release", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-OpenFlux-Device", device)
+			req.Header.Set("X-OpenFlux-Session", session)
+			client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			res, err := client.Do(req)
+			ok := err == nil && res.StatusCode == 204
+			if res != nil {
+				res.Body.Close()
+			}
+			cancel()
+			if ok {
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}()
 }

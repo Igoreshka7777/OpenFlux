@@ -583,7 +583,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(VPNError.invalidConfiguration)
             return
         }
-        labPassword.withCString { wgSetVKServerLab($0) }
+        let labDevice = config["lab_device"] as? String ?? ""
+        let labSession = config["lab_session"] as? String ?? ""
+        guard UUID(uuidString: labDevice) != nil, UUID(uuidString: labSession) != nil else {
+            completionHandler(VPNError.invalidConfiguration); return
+        }
+        labPassword.withCString { p in labDevice.withCString { d in labSession.withCString { s in wgSetVKServerLab(p, d, s) } } }
         logMsg("[Lab509] Серверный режим; запуск старого ядра 496")
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
@@ -997,6 +1002,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             logMsg("stopTunnel: no active tunnel, skipping turnOff")
         }
+        wgReleaseVKServerLab()
         callOnce("normal path")
     }
 

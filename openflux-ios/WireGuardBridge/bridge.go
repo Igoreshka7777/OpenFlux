@@ -1018,9 +1018,9 @@ func wgRefreshCaptchaURL(tunnelHandle C.int32_t) *C.char {
 // See pkg/proxy/creds_vkcookie.go.
 //
 //export wgSetVKServerLab
-func wgSetVKServerLab(password *C.char) {
+func wgSetVKServerLab(password, device, session *C.char) {
 	proxy.SetVKCookieAuth(false, "", nil)
-	proxy.SetServerLab(C.GoString(password))
+	proxy.SetServerLabIdentity(C.GoString(password), C.GoString(device), C.GoString(session))
 }
 
 //export wgSetVKCookieAuth
@@ -1559,3 +1559,6 @@ func wgSpeedtestPoll() *C.char {
 func wgSpeedtestCancel() {
 	speedtestpkg.Cancel()
 }
+
+//export wgReleaseVKServerLab
+func wgReleaseVKServerLab() { proxy.ReleaseServerLab() }

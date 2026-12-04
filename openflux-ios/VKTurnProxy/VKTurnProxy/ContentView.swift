@@ -684,6 +684,7 @@ private struct ActiveServerControls: View {
                 .foregroundColor(Color(red: 0.59, green: 0.56, blue: 0.59))
                 .multilineTextAlignment(.center)
 
+            LabConnectionStatus(live: tunnel.live)
             OpenFluxGetLinkButton()
             if showCommunityCard && !buttonIgnited && !tunnel.preBootstrapInProgress &&
                 (tunnel.status == .disconnected || tunnel.status == .invalid) {
@@ -740,11 +741,12 @@ private struct OpenFluxHaloButton: View {
     @ObservedObject private var store=ServerStore.shared
     @ObservedObject private var monitor=SubscriptionMonitor.shared
     @ObservedObject private var tunnel=TunnelManager.shared
+    @ObservedObject private var live=TunnelManager.shared.live
     private var access:SubscriptionAccess? {monitor.entries[store.activeServer.csqttPassword]?.status}
     private var level:Double {guard let a=access,a.state=="active" else{return 0};return a.daysRemaining.map{min(1,max(0,Double($0)/30))} ?? 1}
     private var days:String {guard let a=access else{return "Проверяем срок"};guard a.state=="active" else{return "Нет доступа"};return a.daysRemaining.map{"\($0) дн."} ?? "Без лимита"}
     var body: some View {
-        SubscriptionGlowControl(level:level,status:tunnel.status == .connected ? "Подключено" : (isLit ? "Подключение" : "Подключить"),days:days)
+        SubscriptionGlowControl(level:level,status:tunnel.status == .connected ? (live.internetVerified ? "Подключено" : "Проверяем связь") : (isLit ? "Подключение" : "Подключить"),days:days)
             .accessibilityLabel(isLit ? "Отключить VPN" : "Подключить VPN")
             .task(id:store.activeServer.csqttPassword) {_ = await monitor.refresh(password:store.activeServer.csqttPassword)}
     }
@@ -2685,4 +2687,16 @@ struct ShareSheet: UIViewControllerRepresentable {
 
 #Preview {
     ContentView()
+}
+
+private struct LabConnectionStatus: View {
+    @ObservedObject var live: TunnelLiveStats
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(live.internetVerified ? Color.green : Color.orange).frame(width: 8, height: 8)
+            Text(live.connectionMessage).font(.system(size: 14, weight: .medium))
+        }.foregroundColor(live.internetVerified ? .green : .orange)
+            .padding(12).frame(maxWidth: .infinity)
+            .background(Color.orange.opacity(0.07)).cornerRadius(14)
+    }
 }

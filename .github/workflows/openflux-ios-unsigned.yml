@@ -2,7 +2,7 @@ name: OpenFlux iOS unsigned
 
 on:
   push:
-    branches: [codex/ios-496-lab-509]
+    branches: [codex/ios-509-recovery-512]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'
@@ -44,6 +44,10 @@ jobs:
           cache-dependency-path: openflux-ios/go.sum
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Check Lab recovery limits
+        run: |
+          swiftc VKTurnProxy/VKTurnProxy/LabRecoveryPolicy.swift tools/labrecoverycheck/main.swift -o "$RUNNER_TEMP/labrecoverycheck"
+          "$RUNNER_TEMP/labrecoverycheck"
       - name: Check Wi-Fi and cellular recovery event ordering
         run: |
           swiftc VKTurnProxy/PacketTunnel/NetworkPathEventGate.swift tools/networkpathcheck/main.swift -o "$RUNNER_TEMP/networkpathcheck"
