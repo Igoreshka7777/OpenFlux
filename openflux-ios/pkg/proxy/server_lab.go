@@ -17,6 +17,8 @@ import (
 
 const labEndpoint = "https://open-flux.ru/_openflux-ios-lab/credentials"
 
+var serverLabFetch sync.Mutex
+
 var serverLab struct {
 	sync.Mutex
 	enabled bool
@@ -44,25 +46,38 @@ func SetServerLab(password string) {
 }
 
 func serverLabCredentials() (*TURNCreds, error, bool) {
+	// Serialise fetches, but never hold the state lock over network I/O:
+	// a UI-thread configuration change must not wait for a 55-second request.
+	serverLabFetch.Lock()
+	defer serverLabFetch.Unlock()
 	serverLab.Lock()
-	defer serverLab.Unlock()
 	if !serverLab.enabled {
+		serverLab.Unlock()
 		return nil, nil, false
 	}
 	if serverLab.token == "" {
+		serverLab.Unlock()
 		return nil, errors.New("Lab subscription key missing"), true
 	}
 	if serverLab.cached != nil && serverLab.expires > time.Now().Unix()+30 {
 		copy := *serverLab.cached
 		copy.Addresses = append([]string(nil), copy.Addresses...)
+		serverLab.Unlock()
 		return &copy, nil, true
 	}
+	token := serverLab.token
+	serverLab.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
 	client := &http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	creds, expires, err := fetchLabTicket(ctx, client, labEndpoint, serverLab.token, time.Now().Unix())
+	creds, expires, err := fetchLabTicket(ctx, client, labEndpoint, token, time.Now().Unix())
 	if err != nil {
 		return nil, err, true
+	}
+	serverLab.Lock()
+	defer serverLab.Unlock()
+	if token != serverLab.token || expires <= time.Now().Unix()+30 {
+		return nil, errors.New("Lab session changed or expired during request"), true
 	}
 	serverLab.cached = creds
 	serverLab.expires = expires
