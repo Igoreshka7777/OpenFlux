@@ -18,10 +18,7 @@ final class IOSUpdateMonitor: ObservableObject {
         IOSUpdatePromptPreference.disable()
         promptsDisabled = true
     }
-    func refresh() async {
-        policy = await IOSUpdateAPI.fetch(force: true)
-        // Keep the VPN available while the user downloads the update.
-    }
+    func refresh() async { policy = nil }
     func deferOptional() { if !required { deferredBuild = policy?.latestBuild ?? 0 } }
 }
 

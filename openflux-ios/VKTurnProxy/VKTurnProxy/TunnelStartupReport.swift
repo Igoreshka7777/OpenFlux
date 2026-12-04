@@ -14,7 +14,7 @@ enum TunnelStartupReport {
             kSecAttrAccount as String: "latest"]
         let e = AppEntitlements.current
         if let team = e.effectiveTeam {
-            let group = team + ".org.igoreshka7777.openflux.shared"
+            let group = team + ".org.igoreshka7777.openflux.lab.shared"
             if e.keychainAccessGroups.contains(group) { q[kSecAttrAccessGroup as String] = group }
         }
         return q

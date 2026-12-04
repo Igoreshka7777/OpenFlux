@@ -31,7 +31,7 @@ struct IOSUpdatePolicy: Codable, Equatable {
         case applicationID = "application_id", latestBuild = "latest_build", minimumBuild = "minimum_build"
     }
     var valid: Bool {
-        schema == 1 && applicationID == "org.igoreshka7777.openflux" && latestBuild > 0 &&
+        schema == 1 && applicationID == "org.igoreshka7777.openflux.lab" && latestBuild > 0 &&
         minimumBuild >= 0 && minimumBuild <= latestBuild && latestBuild < 10000000 && message.count <= 1000
     }
     func required(for build: Int) -> Bool { valid && build > 0 && build < minimumBuild }
@@ -63,7 +63,7 @@ enum IOSUpdateAPI {
         let install_url: String?
     }
     static var build: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
-    private static var defaults: UserDefaults { UserDefaults(suiteName: "group.org.igoreshka7777.openflux") ?? .standard }
+    private static var defaults: UserDefaults { UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab") ?? .standard }
     private static let key = "openflux-ios-update-policy-v1"
     private static let session = URLSession(configuration: .ephemeral, delegate: IOSUpdateRedirectPolicy(), delegateQueue: nil)
     static var cached: IOSUpdatePolicy? {

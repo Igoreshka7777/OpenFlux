@@ -150,6 +150,7 @@ void wgSetTimezoneOffset(int offsetSeconds);
 /// @param links_json JSON array of call links — the cookie pool spreads conns
 ///        across each call's relays (~10 per relay). "" / "[]" = none.
 void wgSetVKCookieAuth(int32_t enabled, const char *cookie, const char *links_json);
+void wgSetVKServerLab(const char *password);
 
 /// Set the force-legacy-captcha diagnostic flag (Settings › Advanced ›
 /// Diagnostics) for THIS process. Call BEFORE wgProbeVKCreds in the main app.

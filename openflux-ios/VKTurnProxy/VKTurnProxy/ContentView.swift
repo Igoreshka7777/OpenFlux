@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 import os.log
 import UserNotifications
 
-private let captchaLog = OSLog(subsystem: "org.igoreshka7777.openflux", category: "Captcha")
+private let captchaLog = OSLog(subsystem: "org.igoreshka7777.openflux.lab", category: "Captcha")
 
 enum OpenFluxStyle {
     static let background = Color(red: 0.035, green: 0.035, blue: 0.04)
@@ -524,7 +524,7 @@ private struct ActiveServerControls: View {
         // 26). vkLink is global.
         let s = store.activeServer
         var issues: [ConfigValidation.Issue?] = [
-            s.connectionToken.isEmpty ? ConfigValidation.vkLink(vkLink) : nil,
+            nil, // Lab does not use a VK link on the phone.
             ConfigValidation.peerAddress(s.peerAddress),
             ConfigValidation.turnOverride(s.turnServerOverride),
         ]
@@ -630,12 +630,6 @@ private struct ActiveServerControls: View {
                     .padding(.horizontal)
             }
 
-            // Keep Disconnect available even when a saved VK session expires.
-            if buttonAction != .disconnect && !(loginEnabled && loginValid) {
-                OpenFluxVKLoginCard {
-                    loginValid = VKCookieStore.isValid()
-                }
-            } else {
             // Connect / Disconnect button
             Button(action: {
                 if buttonAction == .disconnect {
@@ -693,7 +687,6 @@ private struct ActiveServerControls: View {
                 .font(.system(size: 13))
                 .foregroundColor(Color(red: 0.59, green: 0.56, blue: 0.59))
                 .multilineTextAlignment(.center)
-            }
             Color.clear.frame(height: 0)
                 .onAppear { loginValid = VKCookieStore.isValid() }
                 .onChange(of: scenePhase) { phase in
@@ -1070,37 +1063,10 @@ struct SettingsView: View {
                 }
 
                 OpenFluxCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Подключение с VK")
-                            .font(.system(size: 18, weight: .bold))
-                        Text("Подключение доступно только через аккаунт VK. При ошибке сети анонимный вход не используется.")
-                            .font(.caption)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Тест: серверный аккаунт").font(.headline)
+                        Text("Вход VK на iPhone не нужен. Доступ разрешён только для тестовой личной ссылки. Основное приложение не изменяется.")
                             .foregroundColor(OpenFluxStyle.muted)
-                        Text(vkAuthEnabled && VKCookieStore.isValid() ? "Режим: с аккаунтом VK" : "Требуется вход в VK")
-                            .font(.system(size: 14, weight: .semibold))
-                        Button { showVKLoginWarning = true } label: {
-                            Text("Войти в VK")
-                                .font(.system(size: 17, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .foregroundColor(.black)
-                                .background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 16))
-                        }
-                        .disabled(!canEditTransport)
-                        if vkCookieInfo != nil {
-                            Button("Удалить вход VK") { showDeleteCookiesConfirm = true }
-                                .disabled(!canEditTransport)
-                        }
-                        if !canEditTransport {
-                            Text("Для входа отключите VPN")
-                                .font(.caption)
-                                .foregroundColor(OpenFluxStyle.muted)
-                        }
-                        if !vkLoginStatus.isEmpty {
-                            Text(vkLoginStatus)
-                                .font(.caption)
-                                .foregroundColor(OpenFluxStyle.muted)
-                        }
                     }
                 }
 
@@ -2656,7 +2622,7 @@ struct LogsView: View {
             // The extension's os_log entries can only reach us over the SAME
             // providerMessage channel the stats use. On a re-signed build the OS
             // refuses it ("process N is not entitled to establish IPC with
-            // plugins of type org.igoreshka7777.openflux"), so this fallback then shows
+            // plugins of type org.igoreshka7777.openflux.lab"), so this fallback then shows
             // main-app lines ONLY. Say so — otherwise the export looks like the
             // extension is silent, and the reader concludes the tunnel is dead
             // when it is running fine. (Verified 2026-07-25: the extension does

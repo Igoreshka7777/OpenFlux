@@ -31,7 +31,7 @@ class SharedLogger {
         dateFormatter.locale = Locale(identifier: "en_US_POSIX")
 
         if let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux"
+            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux.lab"
         ) {
             fileURL = container.appendingPathComponent("vpn.log")
             localLogURL = nil
@@ -53,7 +53,7 @@ class SharedLogger {
     private static func logAppGroupFailure() {
         let who = Bundle.main.bundlePath.hasSuffix(".appex") ? "extension" : "main app"
         logDiagnostic("App Group unavailable to \(who). "
-                    + AppEntitlements.appGroupDiagnosis(required: "group.org.igoreshka7777.openflux"),
+                    + AppEntitlements.appGroupDiagnosis(required: "group.org.igoreshka7777.openflux.lab"),
                       category: "AppGroup")
     }
 
@@ -67,7 +67,7 @@ class SharedLogger {
     /// "[Tunnel]" and misled us into thinking the extension was talking.
     static func logDiagnostic(_ text: String, category: String) {
         let isExtension = Bundle.main.bundlePath.hasSuffix(".appex")
-        let log = OSLog(subsystem: isExtension ? "com.vkturnproxy.tunnel" : "org.igoreshka7777.openflux",
+        let log = OSLog(subsystem: isExtension ? "com.vkturnproxy.tunnel" : "org.igoreshka7777.openflux.lab",
                         category: category)
         for line in text.split(separator: "\n") {
             os_log("%{public}s", log: log, type: .error, String(line))

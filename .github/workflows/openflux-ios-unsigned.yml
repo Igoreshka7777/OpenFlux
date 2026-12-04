@@ -1,8 +1,8 @@
-name: OpenFlux iOS unsigned
+name: OpenFlux iOS Server Lab unsigned
 
 on:
   push:
-    branches: [codex/vk-first-498]
+    branches: [codex/ios-server-lab-508]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'
@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: openflux-ios/go.sum
       - name: Check VPN relay fallback and credential leases
         working-directory: openflux-ios
-        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(AccountOnlyRejectsAnonymousMode|SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
+        run: go test -race ./pkg/csqtt ./pkg/proxy -run 'Test(Lab|AccountOnlyRejectsAnonymousMode|SilentHandshake|UnreachableRelay|PrimaryOnlySeed|CredentialLease|RefusedAllocation|PathChangeCarriesANewIdentity|KickDuringFailureBackoffRedialsAtOnceAndOnce|CloseIsBounded|AllDeafWorkersAreAskedAtOnceAndThenReplacedTogether|TheWakeVerdictReplacesDeafWorkersWithinSeconds|BackoffAfterIsOneRuleForBothExits)' -count=1
   ios:
     needs: relay-failover-tests
     runs-on: macos-15-intel

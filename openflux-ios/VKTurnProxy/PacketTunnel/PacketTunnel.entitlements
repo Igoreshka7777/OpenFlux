@@ -8,13 +8,13 @@
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.org.igoreshka7777.openflux</string>
+		<string>group.org.igoreshka7777.openflux.lab</string>
 	</array>
 	<!-- Shared keychain group for the VKAuth logged-in cookie (VKCookieStore),
 	     read by the extension at startTunnel. Must match VKTurnProxy.entitlements. -->
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)org.igoreshka7777.openflux.shared</string>
+		<string>$(AppIdentifierPrefix)org.igoreshka7777.openflux.lab.shared</string>
 	</array>
 	<!-- Required for NEHotspotNetwork.fetchCurrent in PacketTunnelProvider
 	     to return non-nil network data. Without this, fetchCurrent silently

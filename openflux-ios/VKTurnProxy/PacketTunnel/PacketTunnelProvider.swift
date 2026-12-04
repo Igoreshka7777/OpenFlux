@@ -198,7 +198,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // machinery still carries TURN IP, so current builds behave the same
     // whether serverAddress matches or not. After Step 4, excludedRoutes
     // is ignored and serverAddress becomes the only mechanism.
-    private static let sharedDefaultsSuiteName = "group.org.igoreshka7777.openflux"
+    private static let sharedDefaultsSuiteName = "group.org.igoreshka7777.openflux.lab"
     private static let turnServerIPKey = "lastTurnServerIP"
 
     private func persistTurnServerIP(_ ip: String) {
@@ -593,32 +593,13 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // cookie is intentionally NOT in proxy_config (so it never persists in
         // the VPN providerConfiguration). With it set, GetVKCreds uses ONLY the
         // cookie path. If disabled, force it off (the process may be reused).
-        startupCheckpoint("reading VK session")
-        let useCookieAuth = (config["use_cookie_auth"] as? Bool) ?? false
-        let cookieLinks = (config["vk_cookie_links"] as? [String]) ?? []
-        let cookieLinksJSON = (try? String(data: JSONSerialization.data(withJSONObject: cookieLinks), encoding: .utf8)) ?? "[]"
-        let selectedCookie: String?
-        if options?[VKSessionHandoff.optionKey] != nil {
-            // An invalid explicit handoff must never fall back to another
-            // account's older Keychain record. Keep the handoff in memory;
-            // persisting a private extension copy would survive app sign-out.
-            selectedCookie = VKSessionHandoff.read(options, attempt: startupDiagnosticAttempt)?.cookieHeader
-            startupCheckpoint(selectedCookie == nil ? "VK startup session rejected" : "VK startup session received")
-        } else {
-            // Connect On Demand has no options. It still requires the
-            // entitled shared Keychain, and never uses anonymous credentials.
-            selectedCookie = VKCookieStore.validCookieHeader()
-            startupCheckpoint(selectedCookie == nil ? "VK Keychain session unavailable" : "VK Keychain session available")
-        }
-        guard useCookieAuth, let cookie = selectedCookie else {
-            logMsg("VK_ACCOUNT_REQUIRED: VPN will not start without an account session")
-            completionHandler(VPNError.vkAccountRequired)
+        let useCookieAuth = false
+        guard isCSQTT, noticePassword.count >= 16 else {
+            completionHandler(VPNError.invalidConfiguration)
             return
         }
-        startupCheckpoint("VK session available; starting backend")
-        cookie.withCString { cptr in
-            cookieLinksJSON.withCString { lptr in wgSetVKCookieAuth(1, cptr, lptr) }
-        }
+        noticePassword.withCString { wgSetVKServerLab($0) }
+        startupCheckpoint("Lab server authorization configured; starting backend")
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
         let (started, code) = TunnelBackend.start(csqtt: isCSQTT, proxyConfigJSON: proxyConfigJSON)

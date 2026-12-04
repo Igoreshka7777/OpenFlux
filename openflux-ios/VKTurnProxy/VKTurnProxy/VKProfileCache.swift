@@ -32,7 +32,7 @@ struct VKProfileEntry: Codable {
 }
 
 enum VKProfileCache {
-    private static let appGroupID = "group.org.igoreshka7777.openflux"
+    private static let appGroupID = "group.org.igoreshka7777.openflux.lab"
     private static let filename = "vk_profile.json"
 
     /// File URL inside the shared App Group container. Returns nil if

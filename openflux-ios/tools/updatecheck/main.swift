@@ -3,7 +3,7 @@ import Foundation
 func check(_ condition: @autoclosure () -> Bool, _ name: String) {
     precondition(condition(), name)
 }
-let policy = IOSUpdatePolicy(schema: 1, applicationID: "org.igoreshka7777.openflux", latestBuild: 459, minimumBuild: 459, message: "Обновление")
+let policy = IOSUpdatePolicy(schema: 1, applicationID: "org.igoreshka7777.openflux.lab", latestBuild: 459, minimumBuild: 459, message: "Обновление")
 check(policy.required(for: 458), "Old build blocked")
 check(!policy.required(for: 459), "Current build allowed")
 check(!policy.available(for: 460), "No downgrade")

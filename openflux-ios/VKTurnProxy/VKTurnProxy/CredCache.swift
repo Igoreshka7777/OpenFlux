@@ -108,7 +108,7 @@ enum CredCache {
     /// and the Go-side `filepath.Dir(logFilePath) + "/creds-pool.json"`.
     static var cacheURL: URL? {
         FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux"
+            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux.lab"
         )?.appendingPathComponent("creds-pool.json")
     }
 
