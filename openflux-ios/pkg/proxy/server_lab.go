@@ -213,3 +213,8 @@ func StartServerLabLeaseWatch() {
 		}
 	}()
 }
+
+func AcquireServerLabLease() bool {
+	_, err, enabled := serverLabCredentials()
+	return enabled && err == nil
+}

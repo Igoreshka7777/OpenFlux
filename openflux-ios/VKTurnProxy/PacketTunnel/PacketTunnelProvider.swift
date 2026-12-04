@@ -433,6 +433,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         stopPathMonitoring()
         backend.turnOff()
         clearBackend(backend)
+        swapWatchdog(\._labLeaseTimer, nil)
+        wgReleaseVKServerLab()
         completionHandler(stopped ? Self.stoppedDuringStartError() : error)
     }
 
@@ -603,17 +605,22 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(VPNError.invalidConfiguration); return
         }
         labPassword.withCString { p in labDevice.withCString { d in labSession.withCString { s in wgSetVKServerLab(p, d, s) } } }
-        startLabLeaseWatchdog()
+        guard wgAcquireLabLease() == 1 else {
+            completionHandler(NSError(domain: "OpenFluxLab", code: 513, userInfo: [NSLocalizedDescriptionKey: "Сервер не подтвердил место в звонке. Повторим подключение."]))
+            return
+        }
         logMsg("[Lab509] Серверный режим; запуск старого ядра 496")
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
         let (started, code) = TunnelBackend.start(csqtt: isCSQTT, proxyConfigJSON: proxyConfigJSON)
         guard let backend = started else {
             logMsg("ERROR: \(isCSQTT ? "csqttStart" : "wgStartVKBootstrap") returned \(code)")
+            wgReleaseVKServerLab()
             completionHandler(VPNError.backendFailed(code: code))
             return
         }
         self.backend = backend
+        startLabLeaseWatchdog()
         logMsg("\(isCSQTT ? "csqttStart" : "wgStartVKBootstrap") OK, handle=\(backend.handle)")
 
         // Wait for bootstrap in the background so completionHandler isn't

@@ -1573,3 +1573,11 @@ func wgLabLeaseValid() C.int32_t {
 	}
 	return 0
 }
+
+//export wgAcquireLabLease
+func wgAcquireLabLease() C.int32_t {
+	if proxy.AcquireServerLabLease() {
+		return 1
+	}
+	return 0
+}

@@ -153,6 +153,7 @@ void wgSetVKServerLab(const char *password, const char *device, const char *sess
 void wgReleaseVKServerLab(void);
 void wgStartLabLeaseWatch(void);
 int32_t wgLabLeaseValid(void);
+int32_t wgAcquireLabLease(void);
 void wgSetVKCookieAuth(int32_t enabled, const char *cookie, const char *links_json);
 
 /// Set the force-legacy-captcha diagnostic flag (Settings › Advanced ›

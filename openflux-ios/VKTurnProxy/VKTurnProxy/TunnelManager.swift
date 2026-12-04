@@ -414,6 +414,7 @@ class TunnelManager: ObservableObject {
         await connect(config: TunnelConfig.make(for: server))
     }
 
+    private var stoppingByUser = false
     private var recoveryTask: Task<Void, Never>?
     private var recoveryWanted: UUID?
     private var recoveryAttempts = 0
@@ -461,6 +462,7 @@ class TunnelManager: ObservableObject {
     }
 
     func connect(config: TunnelConfig) async {
+        guard !stoppingByUser else { return }
         // Single-flight: if a connect() is already running (probe loop in
         // progress), drop the new request. Without this, repeatedly tapping
         // Connect during the Preparing phase spawns concurrent probe loops
@@ -1023,6 +1025,10 @@ class TunnelManager: ObservableObject {
                 m.protocolConfiguration = proto
                 m.localizedDescription = "OpenFlux"
                 m.isEnabled = true
+                let rule = NEOnDemandRuleConnect()
+                rule.interfaceTypeMatch = .any
+                m.onDemandRules = [rule]
+                m.isOnDemandEnabled = true
             }
             apply(manager)
 
@@ -1063,7 +1069,9 @@ class TunnelManager: ObservableObject {
             // prevent the start: past this line the stop goes to iOS and the
             // start's completion names it (DisconnectReason).
             try Task.checkCancellation()
-            try manager.connection.startVPNTunnel()
+            if manager.connection.status != .connecting && manager.connection.status != .connected && manager.connection.status != .reasserting {
+                try manager.connection.startVPNTunnel()
+            }
             attemptStartedTunnel = true
     }
 
@@ -1092,6 +1100,8 @@ class TunnelManager: ObservableObject {
     }
 
     func disconnect() {
+        guard !stoppingByUser else { return }
+        let pendingStart = connectAttempt
         recoveryWanted = nil
         recoveryTask?.cancel()
         recoveryTask = nil
@@ -1115,7 +1125,27 @@ class TunnelManager: ObservableObject {
         // reports as the last disconnect error — and only this record lets the
         // observer read it as the user's own Disconnect, not a death.
         disconnectGate.stopRequestedByUser()
-        manager?.connection.stopVPNTunnel()
+        guard let manager else { return }
+        stoppingByUser = true
+        live.connectionMessage = "Отключаем VPN"
+        Task { @MainActor in
+            defer { self.stoppingByUser = false; self.live.connectionMessage = "Отключено" }
+            manager.isOnDemandEnabled = false
+            manager.onDemandRules = []
+            do { try await manager.saveToPreferences() }
+            catch { self.errorMessage = "Не удалось отключить автоподключение. Выключите VPN в настройках iPhone." }
+            manager.connection.stopVPNTunnel()
+            await pendingStart?.value
+            // A cancelled startup may have finished its preferences write.
+            // Disable again after it settles, never over a newly-started attempt.
+            if manager.isOnDemandEnabled {
+                manager.isOnDemandEnabled = false
+                manager.onDemandRules = []
+                do { try await manager.saveToPreferences() }
+                catch { self.errorMessage = "Выключите VPN в настройках iPhone: автоподключение не удалось отключить." }
+                manager.connection.stopVPNTunnel()
+            }
+        }
     }
 
     /// Ask the extension to hit the VK API again and return a fresh
@@ -2017,6 +2047,13 @@ class TunnelManager: ObservableObject {
     private func observeStatus(_ manager: NETunnelProviderManager) {
         statusObserver.map { NotificationCenter.default.removeObserver($0) }
         status = manager.connection.status
+        if manager.isOnDemandEnabled,
+           let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+           let raw = proto.providerConfiguration?["server_id"] as? String,
+           let id = UUID(uuidString: raw), id == ServerStore.shared.activeServer.id {
+            recoveryWanted = id
+            startRecoveryWatch()
+        }
         _ = disconnectGate.observe(status)
         fetchStopReasonAtAttach(manager)
         // App-relaunch case: the tunnel may already be running in
