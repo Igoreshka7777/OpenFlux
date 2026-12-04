@@ -2678,10 +2678,10 @@ class TunnelManager: ObservableObject {
                 self.live.connectionMessage = "Подключено · интернет работает"
             } else {
                 self.healthFailures += 1
-                self.live.connectionMessage = "Интернет не отвечает · проверяем связь"
+                self.live.connectionMessage = "Не удалось проверить интернет · повторяем"
                 // A blocked test endpoint alone must not interrupt useful traffic.
                 let received = self.live.stats.rxBytes
-                if LabRecoveryPolicy.restartAfterFailedChecks(failures: self.healthFailures, received: received, previous: self.lastHealthyRX, wanted: self.recoveryWanted != nil, sinceRestart: Date().timeIntervalSince(self.lastRecovery)) {
+                if self.live.statsReceivedOnce && !self.live.statsChannelDown && LabRecoveryPolicy.restartAfterFailedChecks(failures: self.healthFailures, received: received, previous: self.lastHealthyRX, wanted: self.recoveryWanted != nil, sinceRestart: Date().timeIntervalSince(self.lastRecovery)) {
                     self.lastRecovery = Date()
                     self.live.connectionMessage = "Восстанавливаем передачу данных"
                     SharedLogger.shared.log("[Восстановление] Три проверки не пройдены и нет входящего трафика; перезапуск")

@@ -141,8 +141,12 @@ func fetchLabTicketIdentity(ctx context.Context, client *http.Client, endpoint, 
 
 // Release only the captured generation, after the old backend stopped. A late
 // release cannot evict a new session on the same phone.
-func ReleaseServerLab() {
+func ReleaseServerLab(expectedSession string) {
 	serverLab.Lock()
+	if expectedSession == "" || expectedSession != serverLab.session {
+		serverLab.Unlock()
+		return
+	}
 	token, device, session := serverLab.token, serverLab.device, serverLab.session
 	serverLab.cached = nil
 	serverLab.expires = 0
@@ -182,6 +186,9 @@ func StartServerLabLeaseWatch() {
 	serverLab.Lock()
 	token, device, session := serverLab.token, serverLab.device, serverLab.session
 	serverLab.Unlock()
+	if session == "" || device == "" {
+		return
+	}
 	go func() {
 		for {
 			serverLab.Lock()

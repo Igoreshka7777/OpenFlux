@@ -1561,7 +1561,7 @@ func wgSpeedtestCancel() {
 }
 
 //export wgReleaseVKServerLab
-func wgReleaseVKServerLab() { proxy.ReleaseServerLab() }
+func wgReleaseVKServerLab(session *C.char) { proxy.ReleaseServerLab(C.GoString(session)) }
 
 //export wgStartLabLeaseWatch
 func wgStartLabLeaseWatch() { proxy.StartServerLabLeaseWatch() }

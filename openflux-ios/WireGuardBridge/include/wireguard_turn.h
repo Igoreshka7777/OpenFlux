@@ -150,7 +150,7 @@ void wgSetTimezoneOffset(int offsetSeconds);
 /// @param links_json JSON array of call links — the cookie pool spreads conns
 ///        across each call's relays (~10 per relay). "" / "[]" = none.
 void wgSetVKServerLab(const char *password, const char *device, const char *session);
-void wgReleaseVKServerLab(void);
+void wgReleaseVKServerLab(const char *session);
 void wgStartLabLeaseWatch(void);
 int32_t wgLabLeaseValid(void);
 int32_t wgAcquireLabLease(void);

@@ -60,3 +60,22 @@ func TestLabMissingKeyDoesNotFallBackToAnonymous(t *testing.T) {
 		t.Fatal("Lab must fail closed before network")
 	}
 }
+
+func TestLabLateReleasePreservesNewSession(t *testing.T) {
+	SetServerLabIdentity("test-password-long-enough", "device", "new-session")
+	t.Cleanup(func() {
+		serverLab.Lock()
+		serverLab.enabled = false
+		serverLab.token = ""
+		serverLab.device = ""
+		serverLab.session = ""
+		serverLab.cached = nil
+		serverLab.Unlock()
+	})
+	ReleaseServerLab("old-session")
+	serverLab.Lock()
+	defer serverLab.Unlock()
+	if serverLab.session != "new-session" {
+		t.Fatal("late release removed new session")
+	}
+}

@@ -425,7 +425,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     /// called exactly once. On a real failure this also stops the VKAuth
     /// watchdog and the path monitor, which every post-ready failure had left
     /// running (the review of 2026-09-14).
-    private func failStart(_ backend: TunnelBackend, at stage: String, line: String, error: Error,
+    private func failStart(_ backend: TunnelBackend, labSession: String, at stage: String, line: String, error: Error,
                            _ completionHandler: (Error?) -> Void) {
         let stopped = stopRequested
         logMsg(stopped ? "\(stage): the tunnel was stopped during the start — tearing down whatever stopTunnel has not yet" : line)
@@ -434,7 +434,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         backend.turnOff()
         clearBackend(backend)
         swapWatchdog(\._labLeaseTimer, nil)
-        wgReleaseVKServerLab()
+        labSession.withCString { wgReleaseVKServerLab($0) }
         completionHandler(stopped ? Self.stoppedDuringStartError() : error)
     }
 
@@ -615,7 +615,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let (started, code) = TunnelBackend.start(csqtt: isCSQTT, proxyConfigJSON: proxyConfigJSON)
         guard let backend = started else {
             logMsg("ERROR: \(isCSQTT ? "csqttStart" : "wgStartVKBootstrap") returned \(code)")
-            wgReleaseVKServerLab()
+            labSession.withCString { wgReleaseVKServerLab($0) }
             completionHandler(VPNError.backendFailed(code: code))
             return
         }
@@ -638,7 +638,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.startAuthErrorWatchdog()
                 }
             case 0:
-                self.failStart(backend, at: "waitReady", line: "waitReady: timeout after 120s — aborting",
+                self.failStart(backend, labSession: labSession, at: "waitReady", line: "waitReady: timeout after 120s — aborting",
                                error: VPNError.bootstrapTimeout, completionHandler)
                 return
             default:
@@ -648,7 +648,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 // common window of a Disconnect while connecting; failStart
                 // reports it as the stop's.
                 let reason = backend.terminalError()
-                self.failStart(backend, at: "waitReady",
+                self.failStart(backend, labSession: labSession, at: "waitReady",
                                line: "waitReady: failed with code \(ready)\(reason.isEmpty ? "" : " (\(reason))") — aborting",
                                error: reason.isEmpty ? VPNError.backendFailed(code: ready) : Self.csqttStopError(reason),
                                completionHandler)
@@ -666,7 +666,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             if isWrapA {
                 self.logMsg("WRAP-A: fetching GETCONF provision...")
                 guard let provJSON = backend.waitWrapAProvision(timeoutMs: 30_000) else {
-                    self.failStart(backend, at: "WRAP-A provision", line: "ERROR: wgWaitWrapAProvision returned null — aborting",
+                    self.failStart(backend, labSession: labSession, at: "WRAP-A provision", line: "ERROR: wgWaitWrapAProvision returned null — aborting",
                                    error: VPNError.backendFailed(code: -100), completionHandler)
                     return
                 }
@@ -675,12 +675,12 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                       let prov = (try? JSONSerialization.jsonObject(with: provData)) as? [String: Any],
                       let uapi = prov["uapi"] as? String, !uapi.isEmpty,
                       let addr = prov["address"] as? String, !addr.isEmpty else {
-                    self.failStart(backend, at: "WRAP-A provision", line: "ERROR: WRAP-A provision empty/invalid — aborting",
+                    self.failStart(backend, labSession: labSession, at: "WRAP-A provision", line: "ERROR: WRAP-A provision empty/invalid — aborting",
                                    error: VPNError.invalidConfiguration, completionHandler)
                     return
                 }
                 guard self.isValidTunnelAddress(addr) else {
-                    self.failStart(backend, at: "WRAP-A provision", line: "ERROR: WRAP-A provision address is not a valid ip/prefix — aborting",
+                    self.failStart(backend, labSession: labSession, at: "WRAP-A provision", line: "ERROR: WRAP-A provision address is not a valid ip/prefix — aborting",
                                    error: VPNError.invalidConfiguration, completionHandler)
                     return
                 }
@@ -705,7 +705,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                       let prov = (try? JSONSerialization.jsonObject(with: provData)) as? [String: Any],
                       let addr = prov["address"] as? String, !addr.isEmpty,
                       self.isValidTunnelAddress(addr) else {
-                    self.failStart(backend, at: "csqtt provision", line: "ERROR: csqtt provision empty/invalid — aborting",
+                    self.failStart(backend, labSession: labSession, at: "csqtt provision", line: "ERROR: csqtt provision empty/invalid — aborting",
                                    error: VPNError.invalidConfiguration, completionHandler)
                     return
                 }
@@ -776,7 +776,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                     + " (single shot)")
                 self.setTunnelNetworkSettings(finalSettings) { error in
                     if let error = error {
-                        self.failStart(backend, at: "setTunnelNetworkSettings", line: "setTunnelNetworkSettings ERROR: \(error)",
+                        self.failStart(backend, labSession: labSession, at: "setTunnelNetworkSettings", line: "setTunnelNetworkSettings ERROR: \(error)",
                                        error: error, completionHandler)
                         return
                     }
@@ -786,7 +786,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                     // setTunnelNetworkSettings returns. Hand it to Go so
                     // WireGuard can attach to the already-running proxy.
                     guard let tunFd = self.findTunFileDescriptor() else {
-                        self.failStart(backend, at: "TUN fd", line: "ERROR: could not find TUN fd after setTunnelNetworkSettings",
+                        self.failStart(backend, labSession: labSession, at: "TUN fd", line: "ERROR: could not find TUN fd after setTunnelNetworkSettings",
                                        error: VPNError.noTunDevice, completionHandler)
                         return
                     }
@@ -800,7 +800,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                         // bridge (the device it built is closed there) and
                         // -1 / -2 from csqtt's; failStart tells a stop from a
                         // failure by stopTunnel's own flag, not by the code.
-                        self.failStart(backend, at: "attach", line: "ERROR: attach returned \(rc)",
+                        self.failStart(backend, labSession: labSession, at: "attach", line: "ERROR: attach returned \(rc)",
                                        error: VPNError.backendFailed(code: rc), completionHandler)
                         return
                     }
@@ -980,6 +980,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        let labSession = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["lab_session"] as? String ?? ""
         let started = Date()
         let elapsedMs: () -> Int = { Int(Date().timeIntervalSince(started) * 1000) }
         logMsg("stopTunnel: entered (reason=\(reason.rawValue))")
@@ -1025,7 +1026,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             logMsg("stopTunnel: no active tunnel, skipping turnOff")
         }
-        wgReleaseVKServerLab()
+        labSession.withCString { wgReleaseVKServerLab($0) }
         callOnce("normal path")
     }
 
