@@ -35,6 +35,6 @@ enum VKSessionHandoff {
         return !attempt.isEmpty && session.attempt == attempt
             && session.expiry > now && age >= -5 && age <= maximumAge
             && !session.cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !session.cookieHeader.contains("\r") && !session.cookieHeader.contains("\n")
+            && !session.cookieHeader.unicodeScalars.contains { $0.value < 32 || $0.value == 127 }
     }
 }

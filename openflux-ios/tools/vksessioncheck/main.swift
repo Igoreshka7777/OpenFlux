@@ -17,6 +17,7 @@ require(VKSessionHandoff.read([VKSessionHandoff.optionKey: "not data" as NSStrin
 require(VKSessionHandoff.read([VKSessionHandoff.optionKey: Data("broken".utf8) as NSData], attempt: attempt, now: now) == nil, "malformed payload rejected")
 require(VKSessionHandoff.make(cookieHeader: " ", expiry: expiry, attempt: attempt, now: now) == nil, "empty credential rejected")
 require(VKSessionHandoff.make(cookieHeader: "test\r\nInjected: value", expiry: expiry, attempt: attempt, now: now) == nil, "header injection rejected")
+require(VKSessionHandoff.make(cookieHeader: "test\0hidden", expiry: expiry, attempt: attempt, now: now) == nil, "embedded NUL rejected before C bridge")
 require(VKSessionHandoff.make(cookieHeader: "test", expiry: now, attempt: attempt, now: now) == nil, "expired session rejected")
 require(VKSessionHandoff.make(cookieHeader: "test", expiry: expiry, attempt: "", now: now) == nil, "missing attempt rejected")
 require(VKSessionHandoff.make(cookieHeader: String(repeating: "x", count: 65_537), expiry: expiry, attempt: attempt, now: now) == nil, "oversized credential rejected")
