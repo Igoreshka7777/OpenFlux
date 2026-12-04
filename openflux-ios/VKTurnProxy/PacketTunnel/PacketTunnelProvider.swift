@@ -859,7 +859,16 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             // Independent of tunnelHandle: works even before
             // wgStartVKBootstrap completes.
             let local = SharedLogger.shared.readLogs()
-            let text = String((local.isEmpty ? OSLogReader.readOwnLogs(maxAge: 1800) : local).suffix(48000))
+            // Without App Group, Go writes to os_log while Swift has a private
+            // file. A nonempty Swift file must not hide the backend's errors.
+            let text: String
+            if SharedLogger.shared.logFilePath == nil {
+                let system = OSLogReader.readOwnLogs(maxAge: 1800)
+                text = "=== Extension file ===\n" + String(local.suffix(24000))
+                    + "\n=== Extension system log ===\n" + String(system.suffix(24000))
+            } else {
+                text = String(local.suffix(48000))
+            }
             completionHandler?(text.data(using: .utf8))
         } else if msg.hasPrefix("solve_captcha:") {
             let answer = String(msg.dropFirst("solve_captcha:".count))
