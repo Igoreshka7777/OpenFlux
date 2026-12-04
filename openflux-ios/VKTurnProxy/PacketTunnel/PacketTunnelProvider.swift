@@ -824,7 +824,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             // user tapped Logs without overflowing providerMessage.
             // Independent of tunnelHandle: works even before
             // wgStartVKBootstrap completes.
-            let text = OSLogReader.readOwnLogs(maxAge: 1800)
+            let local = SharedLogger.shared.readLogs()
+            let text = String((local.isEmpty ? OSLogReader.readOwnLogs(maxAge: 1800) : local).suffix(48000))
             completionHandler?(text.data(using: .utf8))
         } else if msg.hasPrefix("solve_captcha:") {
             let answer = String(msg.dropFirst("solve_captcha:".count))

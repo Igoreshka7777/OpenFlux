@@ -2535,7 +2535,7 @@ struct LogsView: View {
 
     private func loadLogs() {
         let snapshot = SharedLogger.shared.readSnapshot()
-        if !snapshot.text.isEmpty {
+        if !snapshot.text.isEmpty && SharedLogger.shared.logFilePath != nil {
             usingOSLogFallback = false
             // 🚨 STATES THE FACT, NAMES NO CAUSE. The first version said "a
             // writer overwrote part of a line" — my hypothesis at the time, and
@@ -2622,7 +2622,8 @@ struct LogsView: View {
             // running it on a detached task moves it off the main thread.
             // Subsequent awaits (providerMessage, MainActor.run) come
             // back to MainActor naturally because tunnel is @MainActor.
-            let mainAppLogs = OSLogReader.readOwnLogs(maxAge: 1800)
+            let localLogs = SharedLogger.shared.readLogs()
+            let mainAppLogs = localLogs.isEmpty ? OSLogReader.readOwnLogs(maxAge: 1800) : localLogs
             let extensionLogs = await tunnel.fetchExtensionOSLogs() ?? ""
 
             // Pick a precise banner reason from SharedLogger storage state
@@ -2641,8 +2642,7 @@ struct LogsView: View {
                 // it states which team signed the build and which App Groups it
                 // really has. See AppEntitlements.swift for why this is the
                 // common case (GitHub #7, #8, #59).
-                reason = "App Group container unavailable to main app.\n"
-                       + AppEntitlements.appGroupDiagnosis(required: "group.org.igoreshka7777.openflux")
+                reason = "Общая App Group недоступна. Журнал приложения сохраняется локально; журнал VPN запрашивается отдельно. Удалять приложение не требуется."
             } else if !status.currentExists && !status.archivedExists {
                 reason = "Log file doesn't exist yet at \(status.containerPath)/vpn.log (fresh install or container reset)"
             } else if status.currentBytes == 0 && status.archivedBytes <= 0 {
@@ -2675,8 +2675,7 @@ struct LogsView: View {
                     "Try reconnecting the tunnel, or — if the issue persists — " +
                     "Reset TURN Cache and reconnect to force a fresh log session."
             } else {
-                combined = "⚠️ Showing os_log fallback (recent ~30 min only, " +
-                    "may be incomplete and out of order).\n" +
+                combined = "Диагностика OpenFlux (локальный журнал / системный резерв).\n" +
                     "Reason: \(reason)\n" + extensionNote + "\n" +
                     combined
             }

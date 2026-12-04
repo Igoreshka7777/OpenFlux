@@ -8,6 +8,8 @@ class SharedLogger {
     static let shared = SharedLogger()
 
     private let fileURL: URL?
+    private let localLogURL: URL?
+    private var readableLogURL: URL? { fileURL ?? localLogURL }
     private let queue = DispatchQueue(label: "com.vkturnproxy.logger", qos: .utility)
     // Per-file rotation threshold. When current vpn.log exceeds this size,
     // it's renamed to vpn.log.1 (atomic move; previous .1 is discarded) and
@@ -32,8 +34,12 @@ class SharedLogger {
             forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux"
         ) {
             fileURL = container.appendingPathComponent("vpn.log")
+            localLogURL = nil
         } else {
             fileURL = nil
+            let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("OpenFluxDiagnostics", isDirectory: true)
+            if let directory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+            localLogURL = directory?.appendingPathComponent("vpn.log")
             // Every file-backed log line from here on is a no-op, so say WHY
             // exactly once, through the one channel that still works: os_log.
             // That is what the Logs screen falls back to reading, and what
@@ -75,7 +81,7 @@ class SharedLogger {
 
     /// Append a timestamped log line to the shared log file.
     func log(_ message: String) {
-        guard let url = fileURL else { return }
+        guard let url = readableLogURL else { return }
         let ts = dateFormatter.string(from: Date())
         let line = "[\(ts)] \(message)\n"
         queue.async { [self] in
@@ -99,7 +105,7 @@ class SharedLogger {
 
     /// Append raw data (used by Go bridge for already-timestamped log lines).
     func logRaw(_ data: Data) {
-        guard let url = fileURL else { return }
+        guard let url = readableLogURL else { return }
         queue.async { [self] in
             appendData(data, to: url)
         }
@@ -135,7 +141,8 @@ class SharedLogger {
     func readLogs() -> String { readSnapshot().text }
 
     func readSnapshot() -> Snapshot {
-        guard let url = fileURL else {
+        queue.sync {}
+        guard let url = readableLogURL else {
             return Snapshot(text: "", bytesOnDisk: -1, repairedSequences: 0)
         }
         return SharedLogger.decode(
@@ -242,7 +249,7 @@ class SharedLogger {
 
     /// Delete all log contents (current and rotated).
     func clearLogs() {
-        guard let url = fileURL else { return }
+        guard let url = readableLogURL else { return }
         let archive = rotatedURL(for: url)
         queue.async {
             try? Data().write(to: url)
@@ -278,7 +285,7 @@ class SharedLogger {
     /// is called from the UI thread, never from inside the queue
     /// itself — no risk of deadlock.
     func exportSnapshotURL() -> URL? {
-        guard let url = fileURL else { return nil }
+        guard let url = readableLogURL else { return nil }
         queue.sync {} // flush pending appendData writes
         // 🚨 Export the RAW BYTES, not a decoded-and-re-encoded copy. If the
         // file holds a corrupted sequence, this export is the only way to see

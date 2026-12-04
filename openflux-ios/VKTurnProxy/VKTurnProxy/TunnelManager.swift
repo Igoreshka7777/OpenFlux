@@ -2564,21 +2564,7 @@ class TunnelManager: ObservableObject {
     /// extension's tail across via providerMessage. Returns nil on
     /// any RPC error; empty string on RPC success with no entries.
     func fetchExtensionOSLogs() async -> String? {
-        guard let session = manager?.connection as? NETunnelProviderSession else { return nil }
-        guard let msg = "get_logs".data(using: .utf8) else { return nil }
-        return await withCheckedContinuation { continuation in
-            do {
-                try session.sendProviderMessage(msg) { response in
-                    if let data = response, let str = String(data: data, encoding: .utf8) {
-                        continuation.resume(returning: str)
-                    } else {
-                        continuation.resume(returning: "")
-                    }
-                }
-            } catch {
-                continuation.resume(returning: nil)
-            }
-        }
+        await directRoundTrip("get_logs", timeout: 4)
     }
 
     private func fetchStats() {
