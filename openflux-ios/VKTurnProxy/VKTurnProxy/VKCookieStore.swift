@@ -18,11 +18,11 @@ import Security
 /// NOT delete the cookie — only `delete()` (the Settings button / sign-out) does.
 enum VKCookieStore {
     /// Shared keychain access group. MUST match the `keychain-access-groups`
-    /// entitlement (`$(AppIdentifierPrefix)org.igoreshka7777.openflux.shared`) in BOTH
+    /// entitlement (`$(AppIdentifierPrefix)org.igoreshka7777.openflux.lab.shared`) in BOTH
     /// VKTurnProxy.entitlements and PacketTunnel.entitlements. There,
     /// `$(AppIdentifierPrefix)` expands at build time to the team id + "." —
     /// The Apple team prefix is read from the actual signing entitlements.
-    private static let accessGroupSuffix = ".org.igoreshka7777.openflux.shared"
+    private static let accessGroupSuffix = ".org.igoreshka7777.openflux.lab.shared"
 
     /// The group to scope the item to, or **nil to use this process's default
     /// group** — resolved once, from the entitlements the build was actually

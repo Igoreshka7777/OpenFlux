@@ -169,7 +169,7 @@ extension TunnelConfig {
             uplinkSynthSec: d.integer(forKey: "uplinkSynthSec"),
             memstatsFastTicks: d.bool(forKey: "memstatsFastTicks"),
             uplinkPaceKiB: UplinkPace.stored(in: d),
-            useCookieAuth: d.bool(forKey: "VKAuth"),
+            useCookieAuth: false,
             numConnections: s.numConnections,
             credPoolCooldownSeconds: s.credPoolCooldownSeconds,
             turnServerOverride: turnOv?.host,
@@ -470,7 +470,7 @@ class TunnelManager: ObservableObject {
         // DNS has no dependency on account status. Overlap it with verification,
         // but still gate all tunnel startup on the existing access checks.
         let startupDNS = Task.detached(priority: .userInitiated) { [self] in
-            config.useCsqtt ? self.resolveVKHosts() : [:]
+            [String: [String]]()
         }
         defer { startupDNS.cancel() }
         if attemptCancelled() { return }
@@ -481,20 +481,6 @@ class TunnelManager: ObservableObject {
         }
 
         SharedLogger.shared.log("[STARTUP] Subscription preflight: \(Int((ProcessInfo.processInfo.systemUptime - preflightStarted) * 1000)) ms")
-
-        if config.useCsqtt && !config.csqttVKToken.isEmpty {
-            let result = await VKCallsAPI.startCall(accessToken: config.csqttVKToken)
-            if attemptCancelled() { return }
-            switch result {
-            case .success(let call):
-                config.vkLink = call.joinLink
-                config.cookieLinks = [call.joinLink]
-                config.useCookieAuth = false
-            case .failure(let failure):
-                errorMessage = "Не удалось подготовить подключение: \(failure.userMessage)"
-                return
-            }
-        }
 
         // Set Go timezone BEFORE wgSetLogFilePath so the logger's first
         // line ("wgSetLogFilePath: ...") gets a local-time timestamp.
@@ -584,202 +570,21 @@ class TunnelManager: ObservableObject {
                 return ""
             }()
 
-            var savedSID = ""
-            var savedKey = ""
-            var savedToken1 = ""
-            var savedClientID = ""
-            var savedTs: Double = 0
-            var savedAttempt: Double = 0
-            // Clear the on-disk cred cache when the auth mode (anon vs cookie/
-            // VKAuth) changed since the last connect: anon and burner creds must
-            // NOT bleed across modes — a burner cred carried into anonymous mode
-            // would DEANONYMIZE it (the okcdn user-id IS the burner account). The
-            // extension loads its cache on bootstrap — creds-pool.json for the
-            // native pool, creds-pool-csqtt.json for csqtt's — so BOTH are deleted
-            // here (main app, before startVPNTunnel) on a mode switch.
-            // 🚨 A cache that SURVIVED the reset stops the attempt: the extension
-            // would load it whatever the mode is.
-            if let blocked = clearCredCacheIfAuthModeChanged(config: config) {
-                errorMessage = blocked
+            guard config.useCsqtt, config.csqttPassword.count >= 16 else {
+                errorMessage = "Вставьте личную ссылку OpenFlux для теста."
                 return
             }
-
+            config.csqttPassword.withCString { wgSetVKServerLab($0) }
             var seededTURN: (address: String, username: String, password: String)? = nil
-
-            if config.useCookieAuth {
-                // ── VKAuth (non-anonymous cookie) pre-bootstrap ──────────────
-                // No captcha here. Ensure a valid logged-in cookie (show the
-                // login WebView if missing/expired), push it into the main-app
-                // Go runtime, then do ONE cookie-probe to validate it + seed the
-                // first TURN cred. NO anonymous fallback (matches the Go side).
-                UserDefaults(suiteName: "group.org.igoreshka7777.openflux")?.removeObject(forKey: "vkauth_error")
-
-                if !VKCookieStore.isValid() {
-                    SharedLogger.shared.log("[AppDebug] VKAuth: no valid cookie — presenting login WebView")
-                    let login = await awaitVKLogin()
-                    if attemptCancelled() { return } // a late login answer after a Disconnect must not act
-                    switch login {
-                    case .harvested(let header, let expiry):
-                        VKCookieStore.save(cookieHeader: header, expiry: expiry)
-                        SharedLogger.shared.log("[AppDebug] VKAuth: cookie harvested (expires \(expiry))")
-                    case .cancelled:
-                        SharedLogger.shared.log("[AppDebug] VKAuth: login cancelled — aborting")
-                        errorMessage = "Вход в VK отменён"
-                        return
-                    }
-                }
-                guard let cookieHeader = VKCookieStore.validCookieHeader() else {
-                    errorMessage = "Нет действительной VK-сессии. Войдите в Настройках."
-                    return
-                }
-                let linksJSON = (try? String(data: JSONSerialization.data(withJSONObject: config.cookieLinks), encoding: .utf8)) ?? "[]"
-                cookieHeader.withCString { cptr in
-                    linksJSON.withCString { lptr in
-                        wgSetVKCookieAuth(1, cptr, lptr)
-                    }
-                }
-
-                let cookieProbe = await probeVKCreds(linkID: linkID, vkHostIPsJSON: hostIPsJSONStr)
-                if attemptCancelled() { return } // a late probe answer after a Disconnect: no error, no captcha
-                switch cookieProbe {
-                case .ok(let addr, let user, let pass):
-                    if let h = config.turnServerOverride, !h.isEmpty,
-                       let pt = config.turnPortOverride, !pt.isEmpty {
-                        seededTURN = ("\(h):\(pt)", user, pass)
-                        SharedLogger.shared.log("[AppDebug] VKAuth: TURN override active — using \(h):\(pt) (VK gave \(addr))")
-                    } else {
-                        seededTURN = (addr, user, pass)
-                        SharedLogger.shared.log("[AppDebug] VKAuth: TURN creds via cookie path (addr=\(addr))")
-                    }
-                case .cookieRejected:
-                    SharedLogger.shared.log("[AppDebug] VKAuth: cookie rejected by VK — aborting")
-                    errorMessage = "VK перестал принимать сохранённую сессию. Войдите заново (Настройки → Log in to VK)."
-                    return
-                case .captcha:
-                    SharedLogger.shared.log("[AppDebug] VKAuth: unexpected captcha in cookie mode — aborting")
-                    errorMessage = "Не удалось подключиться (неожиданная капча в режиме VK-аккаунта)."
-                    return
-                case .callUnavailable(let code, let msg):
-                    SharedLogger.shared.log("[AppDebug] VKAuth: call unavailable (code=\(code)): \(msg)")
-                    errorMessage = "VK returns error: \(msg)"
-                    return
-                case .error(let msg):
-                    SharedLogger.shared.log("[AppDebug] VKAuth: probe error: \(msg)")
-                    errorMessage = "Не удалось подключиться: \(msg)"
-                    return
-                }
-            } else {
-                // Reset any stale cookie state in the main-app Go runtime so the
-                // anonymous probe below isn't accidentally gated on it.
-                wgSetVKCookieAuth(0, "", "[]")
-
-            // Cache fast-path: the extension persists every successfully-
-            // fetched VK cred to creds-pool.json in the App Group container
-            // (see pkg/proxy/creds.go credPool.saveToDisk). On a typical
-            // reconnect within the cred's ~8h validity window, we already
-            // have a still-valid cred sitting on disk — using it as the
-            // seeded TURN cred lets the extension establish the first conn
-            // without ANY VK API call, captcha, or rate-limit risk.
-            //
-            // If loadValidCred() returns nil (no file / expired entries /
-            // parse error), we fall through to the normal probe loop and
-            // the extension's credPool will repopulate the cache on its
-            // first successful fetch.
-            if let cached = CredCache.loadValidCred() {
-                seededTURN = cached
-                SharedLogger.shared.log("[AppDebug] pre-bootstrap: using cached TURN cred from disk (addr=\(cached.address)), skipping captcha probe")
-            } else {
-                SharedLogger.shared.log("[AppDebug] pre-bootstrap: no usable cached cred (no file or all entries expired), starting captcha probe")
+            switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
+            case .ok(let addr, let user, let pass):
+                seededTURN = (addr, user, pass)
+                SharedLogger.shared.log("[Lab509] Сервер выдал данные подключения")
+            default:
+                errorMessage = "Тестовый сервер не выдал данные подключения. Нажмите подключить ещё раз."
+                return
             }
-
-            probeLoop: for attempt in 1...5 where seededTURN == nil {
-                SharedLogger.shared.log("[AppDebug] pre-bootstrap probe attempt \(attempt)/5")
-                let result = await probeVKCreds(
-                    linkID: linkID,
-                    vkHostIPsJSON: hostIPsJSONStr,
-                    savedSID: savedSID,
-                    savedKey: savedKey,
-                    savedToken1: savedToken1,
-                    savedClientID: savedClientID,
-                    savedTs: savedTs,
-                    savedAttempt: savedAttempt
-                )
-                if attemptCancelled() { return } // a late probe answer after a Disconnect: no captcha, no error, no retry
-                switch result {
-                case .ok(let addr, let user, let pass):
-                    // A fresh probe is a VK "receive" → honor the TURN override
-                    // if set + valid. Cached seeds (above) are NOT overridden.
-                    // The cred is relay-agnostic across VK's set, so forcing a
-                    // different relay works.
-                    if let h = config.turnServerOverride, !h.isEmpty,
-                       let pt = config.turnPortOverride, !pt.isEmpty {
-                        let ov = "\(h):\(pt)"
-                        seededTURN = (ov, user, pass)
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: TURN override active — using \(ov) for the probe seed (VK gave \(addr))")
-                    } else {
-                        seededTURN = (addr, user, pass)
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: TURN creds acquired (addr=\(addr))")
-                    }
-                    break probeLoop
-                case .captcha(let url, let sid, let ts, let captchaAttempt, let token1, let clientID, let isRateLimit):
-                    if isRateLimit {
-                        errorMessage = "VK временно ограничивает запросы, попробуйте через минуту"
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: rate limit — aborting")
-                        return
-                    }
-                    SharedLogger.shared.log("[AppDebug] pre-bootstrap: captcha required (sid=\(sid), client_id=\(clientID)), showing WebView")
-                    let webViewResult = await awaitPreBootstrapCaptcha(url: url)
-                    if attemptCancelled() { return } // the captcha closed after a Disconnect: no retry
-                    switch webViewResult {
-                    case .solved(let solvedKey):
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: user solved captcha (\(solvedKey.count) chars), retrying probe")
-                        savedSID = sid
-                        savedKey = solvedKey
-                        savedToken1 = token1
-                        savedClientID = clientID
-                        savedTs = ts
-                        savedAttempt = captchaAttempt
-                    case .refresh:
-                        // VK rate-limited the current session (state:limit
-                        // in WebView). Drop saved state — next probe gets
-                        // a brand-new VK session via wgProbeVKCreds and
-                        // hopefully a non-ERROR_LIMIT captcha.
-                        //
-                        // Wait 10s before the next probe. The old build's
-                        // mid-session auto-refresh used the same cadence and
-                        // it eventually got VK to return a non-rate-limited
-                        // captcha; spamming probes back-to-back keeps the
-                        // rate-limit window active and VK keeps returning
-                        // ERROR_LIMIT every time.
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: re-probing with fresh session after state:limit (waiting 10s for VK rate-limit to ease)")
-                        savedSID = ""
-                        savedKey = ""
-                        savedToken1 = ""
-                        savedClientID = ""
-                        savedTs = 0
-                        savedAttempt = 0
-                        try? await Task.sleep(nanoseconds: 10_000_000_000)
-                        if attemptCancelled() { return } // `try?` swallows the cancel — the loop must not go on
-                    case .dismissed:
-                        SharedLogger.shared.log("[AppDebug] pre-bootstrap: user dismissed captcha — aborting")
-                        return
-                    }
-                case .cookieRejected(let msg):
-                    // Not expected on the anonymous path; treat as a hard error.
-                    SharedLogger.shared.log("[AppDebug] pre-bootstrap: unexpected cookieRejected: \(msg)")
-                    errorMessage = "Не удалось подключиться: \(msg)"
-                    return
-                case .callUnavailable(let code, let msg):
-                    SharedLogger.shared.log("[AppDebug] pre-bootstrap: call unavailable (code=\(code)): \(msg)")
-                    errorMessage = "VK returns error: \(msg)"
-                    return
-                case .error(let msg):
-                    SharedLogger.shared.log("[AppDebug] pre-bootstrap: error: \(msg)")
-                    errorMessage = "Не удалось подключиться: \(msg)"
-                    return
-                }
-            }
-            } // end anonymous path (`else` of `if config.useCookieAuth`)
+            if attemptCancelled() { return }
 
             guard let seeded = seededTURN else {
                 SharedLogger.shared.log("[AppDebug] pre-bootstrap: exhausted 5 attempts without success")
@@ -882,21 +687,8 @@ class TunnelManager: ObservableObject {
     private func probeFreshCredWithoutUI(config: TunnelConfig) async -> UIlessProbe {
         let linkID = URL(string: config.vkLink)?.lastPathComponent ?? ""
 
-        if config.useCookieAuth {
-            guard let cookieHeader = VKCookieStore.validCookieHeader() else {
-                SharedLogger.shared.log("[AppDebug] live-activity: no valid VK cookie — starting unseeded")
-                return .failed
-            }
-            let linksJSON = (try? String(data: JSONSerialization.data(withJSONObject: config.cookieLinks),
-                                         encoding: .utf8)) ?? "[]"
-            cookieHeader.withCString { cptr in
-                linksJSON.withCString { lptr in wgSetVKCookieAuth(1, cptr, lptr) }
-            }
-        } else {
-            // Same guard connect() uses: make sure a stale cookie-mode setting
-            // can't gate the anonymous probe.
-            wgSetVKCookieAuth(0, "", "[]")
-        }
+        guard config.useCsqtt, config.csqttPassword.count >= 16 else { return .failed }
+        config.csqttPassword.withCString { wgSetVKServerLab($0) }
 
         switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: "") {
         case .ok(let addr, let user, let pass):
@@ -1113,7 +905,7 @@ class TunnelManager: ObservableObject {
             //      pre-bootstrap somehow didn't run (defensive; normally we
             //      always have seeded.address here).
             //   3. The VPS peerAddress as last-resort fallback.
-            let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
+            let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
             let savedTurnIP = shared?.string(forKey: "lastTurnServerIP") ?? ""
             // Parse host from seeded.address ("host:port" format).
             let seededHost: String = {
@@ -1140,7 +932,7 @@ class TunnelManager: ObservableObject {
             // Set provider configuration
             let hotspotCompatibility = UserDefaults.standard.bool(forKey: HotspotCompatibility.preferenceKey)
             let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = "org.igoreshka7777.openflux.tunnel"
+            proto.providerBundleIdentifier = "org.igoreshka7777.openflux.lab.tunnel"
             proto.serverAddress = serverAddress
             proto.providerConfiguration = [
                 HotspotCompatibility.configurationKey: hotspotCompatibility,
@@ -1776,7 +1568,7 @@ class TunnelManager: ObservableObject {
     ///     Group `vpn.log` from the main-app process. The original
     ///     comment for this method claimed main-app has no direct
     ///     access; that's incorrect — both targets have the
-    ///     `group.org.igoreshka7777.openflux` App Group entitlement, and
+    ///     `group.org.igoreshka7777.openflux.lab` App Group entitlement, and
     ///     `[AppDebug]` lines from TunnelManager have always worked
     ///     this way. This path is critical during PRE-BOOTSTRAP
     ///     captcha (extension not yet running, sendProviderMessage
@@ -2343,7 +2135,7 @@ class TunnelManager: ObservableObject {
                     // If the extension self-stopped due to a rejected VKAuth
                     // cookie, it wrote the reason to the App Group before
                     // cancelling — surface it (and clear it so it shows once).
-                    if let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux"),
+                    if let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab"),
                        let ae = shared.string(forKey: "vkauth_error"), !ae.isEmpty {
                         self.errorMessage = "Сессия VK отклонена или истекла. Войдите заново в Настройках."
                         shared.removeObject(forKey: "vkauth_error")
@@ -2581,7 +2373,7 @@ class TunnelManager: ObservableObject {
         // below), or it is accepted and the reply never arrives. On a
         // third-party re-signed build the OS refuses the channel outright
         // ("process N is not entitled to establish IPC with plugins of type
-        // org.igoreshka7777.openflux"), and every counter then sits at 0 while the
+        // org.igoreshka7777.openflux.lab"), and every counter then sits at 0 while the
         // tunnel is genuinely up — which reads as "the VPN is broken" and is
         // what GitHub #7/#8 actually were. Time-based so both modes are caught.
         //
@@ -2927,7 +2719,7 @@ class TunnelManager: ObservableObject {
     /// Still NOT included in connection links: device identity, not deployment
     /// config, so two devices never collide on the server's WG-peer pool.
     private func wrapADeviceID() -> String {
-        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
+        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
         if let existing = suite?.string(forKey: "wrapADeviceID"), !existing.isEmpty {
             return existing
         }
@@ -2944,7 +2736,7 @@ class TunnelManager: ObservableObject {
     /// connect would work exactly once and then be DENIED:device_mismatch
     /// (user-caught 2026-09-06); this is WRAP-A's wrapADeviceID() for csqtt.
     private func csqttFallbackDeviceID() -> String {
-        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
+        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
         if let existing = suite?.string(forKey: "csqttDeviceID"), !existing.isEmpty {
             return existing
         }
@@ -2977,7 +2769,7 @@ class TunnelManager: ObservableObject {
             "use_wrap": config.useWrap,
             "wrap_key_hex": config.wrapKeyHex,
             "use_srtp": config.useSrtp,
-            "num_conns": config.effectiveNumConnections,
+            "num_conns": 2,
             "cred_pool_cooldown_seconds": config.credPoolCooldownSeconds,
             "turn_server": config.turnServerOverride ?? "",
             "turn_port": config.turnPortOverride ?? "",

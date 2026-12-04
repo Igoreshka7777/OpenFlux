@@ -198,7 +198,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // machinery still carries TURN IP, so current builds behave the same
     // whether serverAddress matches or not. After Step 4, excludedRoutes
     // is ignored and serverAddress becomes the only mechanism.
-    private static let sharedDefaultsSuiteName = "group.org.igoreshka7777.openflux"
+    private static let sharedDefaultsSuiteName = "group.org.igoreshka7777.openflux.lab"
     private static let turnServerIPKey = "lastTurnServerIP"
 
     private func persistTurnServerIP(_ ip: String) {
@@ -576,26 +576,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // cookie is intentionally NOT in proxy_config (so it never persists in
         // the VPN providerConfiguration). With it set, GetVKCreds uses ONLY the
         // cookie path. If disabled, force it off (the process may be reused).
-        let useCookieAuth = (config["use_cookie_auth"] as? Bool) ?? false
-        let cookieLinks = (config["vk_cookie_links"] as? [String]) ?? []
-        let cookieLinksJSON = (try? String(data: JSONSerialization.data(withJSONObject: cookieLinks), encoding: .utf8)) ?? "[]"
-        if useCookieAuth, let cookie = VKCookieStore.validCookieHeader() {
-            cookie.withCString { cptr in
-                cookieLinksJSON.withCString { lptr in
-                    wgSetVKCookieAuth(1, cptr, lptr)
-                }
-            }
-            logMsg("VKAuth: pushed Keychain cookie + \(cookieLinks.count) call link(s) to Go runtime")
-        } else {
-            "".withCString { cptr in
-                "[]".withCString { lptr in
-                    wgSetVKCookieAuth(0, cptr, lptr)
-                }
-            }
-            if useCookieAuth {
-                logMsg("VKAuth: enabled but no valid cookie in Keychain — bootstrap will fail (re-login needed)")
-            }
+        let useCookieAuth = false
+        let parsed = (try? JSONSerialization.jsonObject(with: Data(proxyConfigJSON.utf8))) as? [String: Any]
+        let labPassword = parsed?["csqtt_password"] as? String ?? ""
+        guard isCSQTT, labPassword.count >= 16 else {
+            completionHandler(VPNError.invalidConfiguration)
+            return
         }
+        labPassword.withCString { wgSetVKServerLab($0) }
+        logMsg("[Lab509] Серверный режим; запуск старого ядра 496")
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
         let (started, code) = TunnelBackend.start(csqtt: isCSQTT, proxyConfigJSON: proxyConfigJSON)

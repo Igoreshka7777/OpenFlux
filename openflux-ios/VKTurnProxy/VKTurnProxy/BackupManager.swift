@@ -62,7 +62,7 @@ enum BackupManager {
     /// computes the path differently.
     private static var credsPoolURL: URL? {
         FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux"
+            forSecurityApplicationGroupIdentifier: "group.org.igoreshka7777.openflux.lab"
         )?.appendingPathComponent("creds-pool.json")
     }
 

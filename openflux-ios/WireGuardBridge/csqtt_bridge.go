@@ -475,14 +475,8 @@ func csqttStartImpl(proxyConfigJSON string) int32 {
 		proxy.SetVKCookieAuth(false, "", nil)
 	}
 
-	dir := csqttCacheDir()
+	// Lab tickets stay in RAM; do not reuse shared disk credentials.
 	cachePath := ""
-	if dir != "" {
-		// Its OWN file: two pools writing creds-pool.json in one process
-		// would overwrite each other (the extension is reused across
-		// connects). D unifies the pools and the file.
-		cachePath = filepath.Join(dir, "creds-pool-csqtt.json")
-	}
 	var seed *proxy.TURNCreds
 	if cfg.SeededTURN != nil && cfg.SeededTURN.Address != "" {
 		seed = &proxy.TURNCreds{Address: cfg.SeededTURN.Address, Username: cfg.SeededTURN.Username, Password: cfg.SeededTURN.Password,
