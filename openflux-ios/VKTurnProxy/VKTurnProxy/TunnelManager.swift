@@ -529,7 +529,7 @@ class TunnelManager: ObservableObject {
             if !vkHostIPs.isEmpty {
                 SharedLogger.shared.log("[AppDebug] TunnelManager.connect: pre-resolved VK hosts: \(vkHostIPs)")
             } else {
-                SharedLogger.shared.log("[AppDebug] TunnelManager.connect: WARNING — pre-resolved VK hosts list is empty")
+                SharedLogger.shared.log("[Lab509] Данные VK запрашиваются сервером")
             }
             // DIAGNOSTIC (build 168): which local SOURCE does the kernel pick
             // for a VK IPv4 destination (or EADDRNOTAVAIL if none) — the true
@@ -561,15 +561,6 @@ class TunnelManager: ObservableObject {
             // immediately without another VK round-trip.
             // ----------------------------------------------------------------
             let linkID = URL(string: config.vkLink)?.lastPathComponent ?? ""
-            let hostIPsJSONStr: String = {
-                if !vkHostIPs.isEmpty,
-                   let data = try? JSONSerialization.data(withJSONObject: vkHostIPs),
-                   let str = String(data: data, encoding: .utf8) {
-                    return str
-                }
-                return ""
-            }()
-
             guard config.useCsqtt, config.csqttPassword.count >= 16 else {
                 errorMessage = "Вставьте личную ссылку OpenFlux для теста."
                 return
@@ -588,7 +579,7 @@ class TunnelManager: ObservableObject {
 
             guard let seeded = seededTURN else {
                 SharedLogger.shared.log("[AppDebug] pre-bootstrap: exhausted 5 attempts without success")
-                errorMessage = "Не удалось получить креды после 5 попыток captcha"
+                errorMessage = "Тестовый сервер не выдал данные подключения."
                 return
             }
 
@@ -628,19 +619,7 @@ class TunnelManager: ObservableObject {
     /// a swallowed failure used to connect on the old mode's cache AND mark the
     /// mode as changed, so the next attempt skipped the clear altogether.
     func clearCredCacheIfAuthModeChanged(config: TunnelConfig) -> String? {
-        let curAuthMode = config.useCookieAuth ? "cookie" : "anon"
-        let last = UserDefaults.standard.string(forKey: "lastConnectAuthMode")
-        let decision = AuthModeCacheGuard.run(last: last, current: curAuthMode) {
-            SharedLogger.shared.log("[AppDebug] auth mode changed (\(last ?? "?") → \(curAuthMode)) — clearing cred cache")
-            try BackupManager.resetTurnCache()
-        }
-        if let marker = decision.marker {
-            UserDefaults.standard.set(marker, forKey: "lastConnectAuthMode")
-        }
-        if case .blocked(let reason) = decision.outcome {
-            SharedLogger.shared.log("[AppDebug] auth mode changed but a cred cache SURVIVED the reset — not connecting; the mode marker stays \"\(last ?? "?")\" so the next attempt clears again")
-            return reason
-        }
+        // Server Lab has no persistent credentials to clear.
         return nil
     }
 
@@ -804,7 +783,7 @@ class TunnelManager: ObservableObject {
         // extension cannot be left to do it. The probe runs AFTER the stop on
         // purpose: the app's own sockets are captured by the tunnel, and a
         // probe through it would show VK the server's address, not ours.
-        var seed = CredCache.loadValidCred()
+        var seed: (address: String, username: String, password: String)? = nil
         var probe: UnseededStartPolicy.Probe = seed == nil ? .failed : .seeded
         if seed == nil {
             switch await probeFreshCredWithoutUI(config: config) {
