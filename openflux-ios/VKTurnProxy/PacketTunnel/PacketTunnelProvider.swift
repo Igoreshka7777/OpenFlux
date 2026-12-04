@@ -163,6 +163,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     // by the flag above.
     private var _authErrorTimer: DispatchSourceTimer?
     private var _csqttWatchdog: DispatchSourceTimer?
+    private var _labLeaseTimer: DispatchSourceTimer?
     private var _clientNoticeTimer: DispatchSourceTimer?
 
     /// Installs `timer` in the slot (nil clears it) and cancels whatever the
@@ -248,6 +249,19 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         swapWatchdog(\._authErrorTimer, timer)
         timer.resume()
         logMsg("VKAuth: started background cookie-rejection watchdog (20s)")
+    }
+
+    private func startLabLeaseWatchdog() {
+        wgStartLabLeaseWatch()
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.stopRequested, wgLabLeaseValid() == 0 else { return }
+            self.swapWatchdog(\._labLeaseTimer, nil)
+            self.logMsg("[Место в звонке] Сервер не подтвердил продление; останавливаем старую сессию")
+            self.cancelTunnelWithError(NSError(domain: "OpenFluxLab", code: 512, userInfo: [NSLocalizedDescriptionKey: "Не удалось продлить подключение. Восстанавливаем связь."]))
+        }
+        swapWatchdog(\._labLeaseTimer, timer); timer.resume()
     }
 
     private func stopAuthErrorWatchdog() {
@@ -589,6 +603,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(VPNError.invalidConfiguration); return
         }
         labPassword.withCString { p in labDevice.withCString { d in labSession.withCString { s in wgSetVKServerLab(p, d, s) } } }
+        startLabLeaseWatchdog()
         logMsg("[Lab509] Серверный режим; запуск старого ядра 496")
 
         logMsg((isCSQTT ? "csqttStart" : "wgStartVKBootstrap") + ": launching bootstrap goroutine...")
@@ -971,6 +986,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         stopAuthErrorWatchdog()
         stopCsqttWatchdog()
         stopClientNotices()
+        swapWatchdog(\._labLeaseTimer, nil)
 
         // Safety net: ensure completionHandler is called exactly once
         // within 3 seconds even if wgTurnOff hangs. Without this, iOS

@@ -1562,3 +1562,14 @@ func wgSpeedtestCancel() {
 
 //export wgReleaseVKServerLab
 func wgReleaseVKServerLab() { proxy.ReleaseServerLab() }
+
+//export wgStartLabLeaseWatch
+func wgStartLabLeaseWatch() { proxy.StartServerLabLeaseWatch() }
+
+//export wgLabLeaseValid
+func wgLabLeaseValid() C.int32_t {
+	if proxy.ServerLabLeaseValid() {
+		return 1
+	}
+	return 0
+}

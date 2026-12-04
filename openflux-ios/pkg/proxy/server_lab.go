@@ -21,12 +21,13 @@ var serverLabFetch sync.Mutex
 
 var serverLab struct {
 	sync.Mutex
-	enabled bool
-	token   string
-	device  string
-	session string
-	cached  *TURNCreds
-	expires int64
+	enabled    bool
+	token      string
+	device     string
+	session    string
+	cached     *TURNCreds
+	expires    int64
+	leaseUntil time.Time
 }
 
 // Explicit private test mode. The VK session stays on the owner's server.
@@ -49,6 +50,7 @@ func SetServerLabIdentity(password, device, session string) {
 	serverLab.token = token
 	serverLab.device = device
 	serverLab.session = session
+	serverLab.leaseUntil = time.Now().Add(90 * time.Second)
 }
 
 func serverLabCredentials() (*TURNCreds, error, bool) {
@@ -144,6 +146,7 @@ func ReleaseServerLab() {
 	token, device, session := serverLab.token, serverLab.device, serverLab.session
 	serverLab.cached = nil
 	serverLab.expires = 0
+	serverLab.session = ""
 	serverLab.Unlock()
 	if device == "" || session == "" {
 		return
@@ -166,6 +169,47 @@ func ReleaseServerLab() {
 				return
 			}
 			time.Sleep(time.Second)
+		}
+	}()
+}
+
+func ServerLabLeaseValid() bool {
+	serverLab.Lock()
+	defer serverLab.Unlock()
+	return serverLab.session != "" && time.Now().Before(serverLab.leaseUntil)
+}
+func StartServerLabLeaseWatch() {
+	serverLab.Lock()
+	token, device, session := serverLab.token, serverLab.device, serverLab.session
+	serverLab.Unlock()
+	go func() {
+		for {
+			serverLab.Lock()
+			current := serverLab.session == session
+			serverLab.Unlock()
+			if !current {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(labEndpoint, "credentials")+"heartbeat", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("X-OpenFlux-Device", device)
+			req.Header.Set("X-OpenFlux-Session", session)
+			client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			res, err := client.Do(req)
+			ok := err == nil && res.StatusCode == 204
+			if res != nil {
+				res.Body.Close()
+			}
+			cancel()
+			if ok {
+				serverLab.Lock()
+				if serverLab.session == session {
+					serverLab.leaseUntil = time.Now().Add(90 * time.Second)
+				}
+				serverLab.Unlock()
+			}
+			time.Sleep(20 * time.Second)
 		}
 	}()
 }
