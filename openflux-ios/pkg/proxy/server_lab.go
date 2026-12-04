@@ -77,7 +77,7 @@ func serverLabCredentials() (*TURNCreds, error, bool) {
 	serverLab.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := labHTTPClient(20 * time.Second)
 	creds, expires, err := fetchLabTicketIdentity(ctx, client, labEndpoint, token, device, session, time.Now().Unix())
 	if err != nil {
 		return nil, err, true
@@ -162,7 +162,7 @@ func ReleaseServerLab(expectedSession string) {
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-OpenFlux-Device", device)
 			req.Header.Set("X-OpenFlux-Session", session)
-			client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			client := labHTTPClient(3 * time.Second)
 			res, err := client.Do(req)
 			ok := err == nil && res.StatusCode == 204
 			if res != nil {
@@ -202,7 +202,7 @@ func StartServerLabLeaseWatch() {
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("X-OpenFlux-Device", device)
 			req.Header.Set("X-OpenFlux-Session", session)
-			client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			client := labHTTPClient(6 * time.Second)
 			res, err := client.Do(req)
 			ok := err == nil && res.StatusCode == 204
 			if res != nil {
