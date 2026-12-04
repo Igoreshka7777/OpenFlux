@@ -625,6 +625,11 @@ class TunnelManager: ObservableObject {
             case .ok(let addr, let user, let pass):
                 seededTURN = (addr, user, pass)
                 SharedLogger.shared.log("[Lab509] Сервер выдал данные подключения")
+            case .error(let message):
+                errorMessage = message.contains("10 устройств") ? "В звонке заняты все 10 мест. Ожидаем свободное место." : "Не удалось получить данные подключения. Повторим автоматически."
+                live.connectionMessage = errorMessage ?? "Восстанавливаем связь"
+                SharedLogger.shared.log("[Ошибка] " + (errorMessage ?? "Не удалось подключиться"))
+                return
             default:
                 errorMessage = "Не удалось получить данные подключения. Повторим автоматически."
                 return
@@ -2627,6 +2632,7 @@ class TunnelManager: ObservableObject {
                     data.count < 8192 && String(data: data, encoding: .utf8)?.contains("ip=") == true
             } catch { success = false }
             guard self.healthEpoch == epoch, self.status == .connected else { return }
+            if success && !self.live.internetVerified { SharedLogger.shared.log("[Успех] Интернет подтверждён ответом HTTPS") }
             self.live.internetVerified = success
             self.live.internetRTTms = success ? Date().timeIntervalSince(started)*1000 : 0
             if success {

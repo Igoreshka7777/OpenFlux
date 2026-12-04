@@ -44,6 +44,10 @@ jobs:
           cache-dependency-path: openflux-ios/go.sum
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Check readable diagnostics
+        run: |
+          swiftc VKTurnProxy/VKTurnProxy/LabLogEvent.swift tools/lablogcheck/main.swift -o "$RUNNER_TEMP/lablogcheck"
+          "$RUNNER_TEMP/lablogcheck"
       - name: Check Lab recovery limits
         run: |
           swiftc VKTurnProxy/VKTurnProxy/LabRecoveryPolicy.swift tools/labrecoverycheck/main.swift -o "$RUNNER_TEMP/labrecoverycheck"

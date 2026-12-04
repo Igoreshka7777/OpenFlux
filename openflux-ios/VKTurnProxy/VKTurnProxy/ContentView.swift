@@ -2396,7 +2396,7 @@ struct LogsView: View {
             .font(.system(size: 14, weight: .semibold))
             .padding(.horizontal, 24)
             .padding(.vertical, embedded ? 16 : 18)
-            LogTextView(text: logText, autoScroll: autoScroll)
+            LabDiagnosticView(text: logText)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(OpenFluxStyle.border))
                 .padding(.horizontal, 24)
@@ -2404,10 +2404,9 @@ struct LogsView: View {
             Divider()
 
             HStack {
-                Toggle("Прокрутка", isOn: $autoScroll)
+                Text("Ошибки показаны первыми")
                     .font(.caption)
-                    .toggleStyle(.switch)
-                    .fixedSize()
+                    .foregroundColor(.secondary)
 
                 Spacer()
 

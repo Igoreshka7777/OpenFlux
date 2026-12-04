@@ -1,0 +1,10 @@
+import Foundation
+precondition(LabLogEvent.parse("[12:10:05] DNS resolution timed out").first?.id == "dns")
+precondition(LabLogEvent.parse("[12:10:05] user pressed Disconnect button").isEmpty)
+precondition(LabLogEvent.parse("error=0").isEmpty)
+precondition(LabLogEvent.parse("Интернет подтверждён").first?.severity == 0)
+precondition(LabLogEvent.parse("timeout\ntimeout").first?.count == 2)
+precondition(LabLogEvent.parse("App Group unavailable").first?.severity == 1)
+let hidden = LabLogEvent.redact("password=secret123 https://example.invalid/private?token=sensitive token=private")
+precondition(!hidden.contains("secret123") && !hidden.contains("sensitive") && !hidden.contains("token=private"))
+print("Lab diagnostics: 7 checks passed")
