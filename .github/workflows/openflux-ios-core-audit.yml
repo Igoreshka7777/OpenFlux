@@ -1,5 +1,8 @@
 name: OpenFlux iOS full core audit
 on:
+  push:
+    branches: [codex/vk-first-498]
+    paths: ['.github/workflows/openflux-ios-core-audit.yml']
   workflow_dispatch:
 permissions:
   contents: read
