@@ -22,9 +22,17 @@ jobs:
         run: |
           set -o pipefail
           go test -race -json ./pkg/csqtt ./pkg/proxy -count=1 -timeout=5m | tee core-audit.jsonl
+      - name: Check real TURN permission refresh interval
+        working-directory: openflux-ios
+        shell: bash
+        env:
+          VKTP_SLOW: '1'
+        run: |
+          set -o pipefail
+          go test -race -json ./pkg/proxy -run '^TestAPermissionRefreshAnswered400EndsTheSessionAtOnce$' -count=1 -timeout=4m | tee slow-core-audit.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: OpenFlux-core-audit
-          path: openflux-ios/core-audit.jsonl
+          path: openflux-ios/*core-audit.jsonl
           retention-days: 7
