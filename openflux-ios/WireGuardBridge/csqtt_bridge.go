@@ -475,6 +475,8 @@ func csqttStartImpl(proxyConfigJSON string) int32 {
 		proxy.SetVKCookieAuth(false, "", nil)
 	}
 
+	// Preserve connection identity storage independently of credential caching.
+	dir := csqttCacheDir()
 	// Lab tickets stay in RAM; do not reuse shared disk credentials.
 	cachePath := ""
 	var seed *proxy.TURNCreds
