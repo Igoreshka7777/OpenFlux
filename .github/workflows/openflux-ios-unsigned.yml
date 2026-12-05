@@ -2,7 +2,7 @@ name: OpenFlux iOS unsigned
 
 on:
   push:
-    branches: [codex/ios-509-vk-login-510]
+    branches: [codex/ios-direct-vk-517]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'
@@ -42,6 +42,10 @@ jobs:
         with:
           go-version-file: openflux-ios/go.mod
           cache-dependency-path: openflux-ios/go.sum
+      - name: Check recovery only after connection
+        run: |
+          swiftc VKTurnProxy/VKTurnProxy/LabRecoveryPolicy.swift tools/labrecoverycheck/main.swift -o "$RUNNER_TEMP/recoverycheck"
+          "$RUNNER_TEMP/recoverycheck"
       - name: Check subscription-bound VK session handoff
         run: |
           swiftc VKTurnProxy/VKTurnProxy/VKLinkBinding.swift VKTurnProxy/VKTurnProxy/VKSessionHandoff.swift tools/vklinkcheck/main.swift -o "$RUNNER_TEMP/vklinkcheck"

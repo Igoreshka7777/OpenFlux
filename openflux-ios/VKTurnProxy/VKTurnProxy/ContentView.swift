@@ -638,7 +638,7 @@ private struct ActiveServerControls: View {
                         Text("ВКонтакте")
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
-                        Text("Вход выполнен")
+                        Text("Вход в VK выполнен")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(.green)
                     }

@@ -412,6 +412,36 @@ class TunnelManager: ObservableObject {
         await connect(config: TunnelConfig.make(for: server))
     }
 
+    private var recoveryIntent = LabRecoveryIntent()
+    private var recoveryTask: Task<Void, Never>?
+    private var recoveryAttempts = 0
+    private var lastRecovery = Date.distantPast
+
+    private func startDirectRecoveryWatch() {
+        guard recoveryIntent.canRecover, recoveryTask == nil else { return }
+        recoveryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, let self else { break }
+                guard self.recoveryIntent.canRecover,
+                      self.recoveryIntent.serverID == ServerStore.shared.activeServer.id else { break }
+                let server = ServerStore.shared.activeServer
+                if SubscriptionMonitor.shared.entries[server.csqttPassword]?.status.expired == true || VKLinkSession.load(server.csqttPassword) == nil {
+                    self.recoveryIntent.begin(for: nil)
+                    break
+                }
+                let current = self.manager?.connection.status ?? self.status
+                guard !self.preBootstrapInProgress, current == .disconnected || current == .invalid else { continue }
+                guard Date().timeIntervalSince(self.lastRecovery) >= LabRecoveryPolicy.retryDelay(attempt: self.recoveryAttempts) else { continue }
+                self.lastRecovery = Date()
+                self.recoveryAttempts += 1
+                SharedLogger.shared.log("[Восстановление] Связь оборвалась после подключения. Повторяем через личный VK.")
+                await self.connect(config: TunnelConfig.make(for: server))
+            }
+            if !Task.isCancelled { self?.recoveryTask = nil }
+        }
+    }
+
     func connect(config: TunnelConfig) async {
         // Single-flight: if a connect() is already running (probe loop in
         // progress), drop the new request. Without this, repeatedly tapping
@@ -422,6 +452,7 @@ class TunnelManager: ObservableObject {
             SharedLogger.shared.log("[AppDebug] TunnelManager.connect: already in progress, ignoring duplicate")
             return
         }
+        recoveryIntent.begin(for: config.serverID ?? ServerStore.shared.activeServer.id)
         errorMessage = nil
         // 🚨 The attempt starts HERE, not when iOS first reports `.connecting`.
         // Pre-bootstrap runs for seconds before that, and clearing the slot on
@@ -529,7 +560,7 @@ class TunnelManager: ObservableObject {
             if !vkHostIPs.isEmpty {
                 SharedLogger.shared.log("[AppDebug] TunnelManager.connect: pre-resolved VK hosts: \(vkHostIPs)")
             } else {
-                SharedLogger.shared.log("[VK510] Проверка сети VK")
+                SharedLogger.shared.log("[VK517] Проверка сети VK")
             }
             // DIAGNOSTIC (build 168): which local SOURCE does the kernel pick
             // for a VK IPv4 destination (or EADDRNOTAVAIL if none) — the true
@@ -575,7 +606,7 @@ class TunnelManager: ObservableObject {
             switch await probeVKCreds(linkID: linkID, vkHostIPsJSON: hostsJSON) {
             case .ok(let addr, let user, let pass):
                 seededTURN = (addr, user, pass)
-                SharedLogger.shared.log("[VK510] Личный вход VK проверен; данные подключения получены")
+                SharedLogger.shared.log("[VK517] Личный вход VK проверен; данные подключения получены")
             case .cookieRejected:
                 VKLinkSession.delete(config.csqttPassword)
                 errorMessage = "VK отклонил сохранённый вход. Войдите заново."
@@ -1060,6 +1091,10 @@ class TunnelManager: ObservableObject {
     }
 
     func disconnect() {
+        recoveryIntent.begin(for: nil)
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryAttempts = 0
         IOSUpdateConnectionIntent.clear()
         // An attempt still in pre-bootstrap has not reached iOS: cancel the
         // task (its body publishes the notice as it unwinds) — AND still record
@@ -2077,6 +2112,11 @@ class TunnelManager: ObservableObject {
                 let deathGeneration = self.disconnectGate.observe(newStatus)
                 switch newStatus {
                 case .connected:
+                    if self.recoveryIntent.serverID == self.sessionServer?.id {
+                        self.recoveryIntent.connected()
+                        self.recoveryAttempts = 0
+                        self.startDirectRecoveryWatch()
+                    }
                     // Stamp the moment we first reach .connected so StatsView
                     // can render a live uptime via TimelineView. Don't reset
                     // on .connecting/.reasserting cycles inside an existing

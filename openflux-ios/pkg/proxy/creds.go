@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	mathrand "math/rand"
 	neturl "net/url"
 	"os"
 	"path/filepath"
@@ -232,181 +231,18 @@ func GetVKCreds(linkID string, captchaSolver CaptchaSolver, solvedCaptchaSID, so
 	if !cookieAuthEnabled.Load() {
 		return nil, fmt.Errorf("VK_ACCOUNT_REQUIRED: sign in to VK before connecting")
 	}
-
-	// Non-anonymous cookie (logged-in / "VKAuth") path. When the user enables
-	// cookie auth in Settings, this is the ONLY path — there is NO fallback to
-	// the anonymous VK Calls / legacy paths (the whole point is to keep working
-	// when VK has disabled anonymous join, so falling back would defeat it). On
-	// failure we return the error; a cookie REJECTION (ErrCookieRejected:
-	// expired/invalid) is latched into the cookie-auth fatal state so the
-	// extension can stop the tunnel with a clear "re-login" message instead of
-	// spinning. Cookie auth never triggers captcha, so the savedToken1 /
-	// solvedCaptcha* retry parameters never apply here. See creds_vkcookie.go.
-	if cookieAuthEnabled.Load() {
-		// Cookie (VKAuth) path. This entry (no slot) serves slot 0 — used by the
-		// pre-bootstrap probe to seed slot 0. The pool's per-slot fetches go
-		// through fetchFreshCreds -> cookieCredForSlot(slot) so each slot stably
-		// holds a distinct (call, relay) bucket. Single-relay creds; NO captcha;
-		// NO anonymous fallback.
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		creds, err := cookieCredForSlot(ctx, 0)
-		cancel()
-		if err != nil {
-			if errors.Is(err, ErrCookieRejected) {
-				setCookieAuthFatal(err.Error())
-			}
-			return nil, fmt.Errorf("cookie auth: %w", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	creds, err := cookieCredForSlot(ctx, 0)
+	if err != nil {
+		if errors.Is(err, ErrCookieRejected) {
+			setCookieAuthFatal(err.Error())
 		}
-		clearCookieAuthFatal()
-		log.Printf("vk: success via cookie (logged-in) path (slot 0 seed)")
-		return creds, nil
+		return nil, fmt.Errorf("cookie auth: %w", err)
 	}
-
-	// VK Calls captcha-free path (added 2026-05-17 — see creds_vkcalls.go).
-	//
-	// Try this first on FRESH fetches only. Skip on captcha retry because:
-	//   - savedToken1 is a login.vk.ru access_token bound to a vkCredentialsList
-	//     client_id; VK Calls path uses a different VK Connect anonymous_token.
-	//   - solvedCaptchaSID/Key are bound to a captchaNotRobot session that
-	//     only exists on the legacy api.vk.ru/calls.getAnonymousToken path.
-	// On any failure (including unexpected captcha gate appearing on the new
-	// path), fall through to the legacy multi-client_id retry loop below.
-	if savedToken1 == "" && solvedCaptchaSID == "" && savedClientID == "" {
-		creds, err := getVKCredsViaVKCallsPath(linkID)
-		if err == nil {
-			log.Printf("vk: success via VK Calls captcha-free path")
-			return creds, nil
-		}
-		// A fatal call/link error (ended, deleted, invalid link) hits the legacy
-		// path identically — don't waste a captcha solve on it, stop now and
-		// surface the VK message.
-		if cu, ok := err.(*CallUnavailableError); ok {
-			log.Printf("vk: VK Calls path — call unavailable (VK error %d: %s), not falling back", cu.Code, cu.Message)
-			return nil, err
-		}
-		log.Printf("vk: VK Calls path failed, falling back to legacy: %v", err)
-	}
-
-	// Outer retry loop guards against transient network/DNS errors at the very
-	// start of an extension launch — see isTransientNetworkError. We only loop
-	// if EVERY client_id failed with such an error in the same wave; as soon
-	// as one client_id reaches VK and gets a real response (success, captcha,
-	// or HTTP/parse error), the network is up and further retries are wasted.
-	//
-	// Budget: 12 attempts × 4s delay between waves = up to ~44s of waiting,
-	// well within the wgWaitBootstrapReady 120s budget (which itself has to
-	// cover captcha-solver time after DNS comes back). Empirically the iOS
-	// resolver after an airplane-mode toggle can take 30-60s before login.vk.ru
-	// resolves cleanly — a 21s budget (the previous 8×3s setting) was observed
-	// to give up while DNS was still recovering. The wider window absorbs that
-	// without forcing the user to manually retry Connect.
-	const maxNetworkRetries = 12
-	const retryDelay = 4 * time.Second
-
-	// Build the credentials list to walk. Normally we shuffle the full list
-	// for per-app rate-limiting reasons, but when retrying with a saved
-	// captcha solution + saved token1 we MUST stick to the original
-	// client_id (token1 is bound to it; trying with a different client_id
-	// would make step2 reject the captcha).
-	var baseCreds []vkCredentials
-	if savedClientID != "" {
-		for _, vc := range vkCredentialsList {
-			if vc.ClientID == savedClientID {
-				baseCreds = []vkCredentials{vc}
-				log.Printf("vk: pinned to client_id=%s for captcha-retry", savedClientID)
-				break
-			}
-		}
-		if len(baseCreds) == 0 {
-			return nil, fmt.Errorf("savedClientID %q not in vkCredentialsList", savedClientID)
-		}
-	}
-
-	var lastErr error
-	for retry := 0; retry < maxNetworkRetries; retry++ {
-		var creds []vkCredentials
-		if baseCreds != nil {
-			// Pinned mode — single client_id, no shuffle.
-			creds = baseCreds
-		} else {
-			// Rotate through client_id/client_secret pairs to reduce per-app rate limiting.
-			// Shuffle the list so each connection attempt uses a different order.
-			creds = make([]vkCredentials, len(vkCredentialsList))
-			copy(creds, vkCredentialsList)
-			// DIAGNOSTIC (standalone tools/captcha_test only): replace the
-			// whole credential list with VK_TEST_CREDS="id:secret,id:secret"
-			// to probe whether a different client_id/secret (e.g. another
-			// fork's) changes VK's captcha type/verdict. Unset in production.
-			if tc := os.Getenv("VK_TEST_CREDS"); tc != "" {
-				var override []vkCredentials
-				for _, pair := range strings.Split(tc, ",") {
-					kv := strings.SplitN(strings.TrimSpace(pair), ":", 2)
-					if len(kv) == 2 && kv[0] != "" && kv[1] != "" {
-						override = append(override, vkCredentials{ClientID: kv[0], ClientSecret: kv[1]})
-					}
-				}
-				if len(override) > 0 {
-					creds = override
-					log.Printf("vk: VK_TEST_CREDS override active — %d custom client_id(s)", len(override))
-				}
-			}
-			// DIAGNOSTIC (2026-05-17 api.vk.me test): filter to one specific
-			// client_id if VK_CLIENT_ID_ONLY env var is set. Used to isolate
-			// which client_id is captcha-gated on api.vk.me. Remove after
-			// experiment resolves.
-			if only := os.Getenv("VK_CLIENT_ID_ONLY"); only != "" {
-				filtered := creds[:0]
-				for _, vc := range creds {
-					if vc.ClientID == only {
-						filtered = append(filtered, vc)
-					}
-				}
-				creds = filtered
-				if len(creds) == 0 {
-					return nil, fmt.Errorf("VK_CLIENT_ID_ONLY=%q not in vkCredentialsList", only)
-				}
-				log.Printf("vk: VK_CLIENT_ID_ONLY filter active — using only client_id=%s", only)
-			}
-			mathrand.Shuffle(len(creds), func(i, j int) { creds[i], creds[j] = creds[j], creds[i] })
-		}
-
-		allTransient := true
-		for credIdx, vc := range creds {
-			log.Printf("vk: trying credentials %d/%d: client_id=%s", credIdx+1, len(creds), vc.ClientID)
-			result, err := getVKCredsWithClientID(linkID, vc, captchaSolver, solvedCaptchaSID, solvedCaptchaKey, solvedCaptchaTs, solvedCaptchaAttempt, savedToken1)
-			if err == nil {
-				log.Printf("vk: success with client_id=%s", vc.ClientID)
-				return result, nil
-			}
-			// If it's a CaptchaRequiredError (needs WebView), return immediately — don't try other client_ids
-			if _, isCaptcha := err.(*CaptchaRequiredError); isCaptcha {
-				return nil, err
-			}
-			// A fatal call/link error (call ended/deleted, invalid link) won't be
-			// fixed by another client_id — return immediately with the VK message.
-			if _, isCallErr := err.(*CallUnavailableError); isCallErr {
-				return nil, err
-			}
-			log.Printf("vk: failed with client_id=%s: %v", vc.ClientID, err)
-			lastErr = err
-			if !isTransientNetworkError(err) {
-				allTransient = false
-			}
-		}
-
-		// At least one client_id got a non-transient response from VK — the
-		// network is fine, the issue is on VK's side. No point in retrying.
-		if !allTransient {
-			break
-		}
-
-		if retry < maxNetworkRetries-1 {
-			log.Printf("vk: all %d client_ids failed with transient network error, retrying in %s (network retry %d/%d)",
-				len(creds), retryDelay, retry+1, maxNetworkRetries-1)
-			time.Sleep(retryDelay)
-		}
-	}
-	return nil, fmt.Errorf("all %d client_ids failed, last error: %w", len(vkCredentialsList), lastErr)
+	clearCookieAuthFatal()
+	log.Printf("vk: direct account credentials received")
+	return creds, nil
 }
 
 func getVKCredsWithClientID(linkID string, vc vkCredentials, captchaSolver CaptchaSolver, solvedCaptchaSID, solvedCaptchaKey string, solvedCaptchaTs, solvedCaptchaAttempt float64, savedToken1 string) (*TURNCreds, error) {
