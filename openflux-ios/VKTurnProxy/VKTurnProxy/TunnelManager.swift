@@ -416,7 +416,11 @@ class TunnelManager: ObservableObject {
 
     private var stoppingByUser = false
     private var recoveryTask: Task<Void, Never>?
-    private var recoveryWanted: UUID?
+    private var recoveryIntent = LabRecoveryIntent()
+    private var recoveryWanted: UUID? {
+        get { recoveryIntent.serverID }
+        set { recoveryIntent.begin(for: newValue) }
+    }
     private var recoveryAttempts = 0
     private var healthFailures = 0
     private var lastHealthyRX: Int64 = 0
@@ -424,13 +428,12 @@ class TunnelManager: ObservableObject {
     private var lastRecovery = Date.distantPast
 
     private func startRecoveryWatch() {
-        guard recoveryTask == nil else { return }
+        guard recoveryIntent.canRecover, recoveryTask == nil else { return }
         recoveryTask = Task { @MainActor [weak self] in
-            var startingSince: Date?
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard !Task.isCancelled, let self else { break }
-                guard let wanted = self.recoveryWanted,
+                guard self.recoveryIntent.canRecover, let wanted = self.recoveryWanted,
                       ServerStore.shared.activeServer.id == wanted else { break }
                 let active = ServerStore.shared.activeServer
                 if SubscriptionMonitor.shared.entries[active.csqttPassword]?.status.expired == true {
@@ -438,17 +441,11 @@ class TunnelManager: ObservableObject {
                     self.live.connectionMessage = "Подписка закончилась"
                     break
                 }
-                if self.status == .connected { startingSince = nil; continue }
-                if self.status == .connecting || self.status == .reasserting {
-                    if startingSince == nil { startingSince = Date() }
-                    if Date().timeIntervalSince(startingSince!) > 90 {
-                        self.live.connectionMessage = "Перезапускаем зависшее подключение"
-                        self.manager?.connection.stopVPNTunnel()
-                        startingSince = nil
-                    }
-                    continue
-                }
-                guard !self.preBootstrapInProgress, self.status == .disconnected || self.status == .invalid else { continue }
+                // The extension owns the startup deadline. Never stop an in-flight
+                // start here (its bootstrap can legitimately take up to 120 s).
+                let currentStatus = self.manager?.connection.status ?? self.status
+                guard !self.preBootstrapInProgress,
+                      currentStatus == .disconnected || currentStatus == .invalid else { continue }
                 let delay = LabRecoveryPolicy.retryDelay(attempt: self.recoveryAttempts)
                 guard Date().timeIntervalSince(self.lastRecovery) >= delay else { continue }
                 self.recoveryAttempts += 1
@@ -473,7 +470,6 @@ class TunnelManager: ObservableObject {
             return
         }
         recoveryWanted = config.serverID ?? ServerStore.shared.activeServer.id
-        startRecoveryWatch()
         healthEpoch = UUID()
         live.internetVerified = false
         live.connectionMessage = "Получаем данные подключения"
@@ -628,12 +624,15 @@ class TunnelManager: ObservableObject {
                 seededTURN = (addr, user, pass)
                 SharedLogger.shared.log("[Lab509] Сервер выдал данные подключения")
             case .error(let message):
-                errorMessage = message.contains("10 устройств") ? "В звонке заняты все 10 мест. Ожидаем свободное место." : "Не удалось получить данные подключения. Повторим автоматически."
+                errorMessage = message.contains("10 устройств") ? "В звонке заняты все 10 мест." : "Не удалось получить данные подключения."
+                errorMessage! += recoveryIntent.canRecover ? " Повторим автоматически." : " Нажмите «Подключить», чтобы повторить."
                 live.connectionMessage = errorMessage ?? "Восстанавливаем связь"
                 SharedLogger.shared.log("[Ошибка] " + (errorMessage ?? "Не удалось подключиться"))
                 return
             default:
-                errorMessage = "Не удалось получить данные подключения. Повторим автоматически."
+                errorMessage = recoveryIntent.canRecover
+                    ? "Не удалось получить данные подключения. Повторим автоматически."
+                    : "Не удалось получить данные подключения. Нажмите «Подключить», чтобы повторить."
                 return
             }
             if attemptCancelled() { return }
@@ -2153,6 +2152,10 @@ class TunnelManager: ObservableObject {
                 let deathGeneration = self.disconnectGate.observe(newStatus)
                 switch newStatus {
                 case .connected:
+                    if self.recoveryWanted == self.sessionServer?.id {
+                        self.recoveryIntent.connected()
+                        self.startRecoveryWatch()
+                    }
                     self.live.internetVerified = false
                     self.live.connectionMessage = "Проверяем интернет"
                     self.healthFailures = 0
