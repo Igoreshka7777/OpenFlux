@@ -2388,6 +2388,8 @@ struct LogsView: View {
     @State private var selectedSection = 0
     @State private var showSupportChat = false
     @State private var logText = ""
+    @State private var fullLogText = ""
+    @State private var logPage = 0
     @State private var autoScroll = true
     @State private var showShareSheet = false
     @State private var usingOSLogFallback = false
@@ -2458,9 +2460,9 @@ struct LogsView: View {
             .padding(.vertical, embedded ? 16 : 18)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Отправка в поддержку: Igoreshka7777@gmail.com").font(.caption).foregroundColor(OpenFluxStyle.muted)
-                Button(sendingLogs ? "Отправляем…" : logsSent ? "Журнал принят" : "Отправить логи") {
+                Button(sendingLogs ? "Отправляем…" : logsSent ? "Журнал принят" : "Отправить полный журнал") {
                     sendingLogs = true
-                    let snapshot = logText
+                    let snapshot = fullLogText.isEmpty ? logText : fullLogText
                     Task { @MainActor in
                         defer { sendingLogs = false }
                         do {
@@ -2471,6 +2473,14 @@ struct LogsView: View {
                 }.disabled(sendingLogs || logsSent)
                 if !sendResult.isEmpty { Text(sendResult).font(.caption).foregroundColor(OpenFluxStyle.muted) }
             }.padding(.horizontal, 24).padding(.bottom, 12)
+            HStack {
+                Button("Ранее") { logPage += 1; autoScroll = false; logText = pageText(fullLogText) }
+                    .disabled((logPage + 1) * maxDisplayChars >= fullLogText.count)
+                Spacer()
+                Text("Все события · страница \(logPage + 1) от конца").font(.caption)
+                Spacer()
+                Button("Новее") { logPage -= 1; logText = pageText(fullLogText) }.disabled(logPage == 0)
+            }.padding(.horizontal, 24)
             LogTextView(text: logText, autoScroll: autoScroll)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(OpenFluxStyle.border))
@@ -2496,6 +2506,8 @@ struct LogsView: View {
                     fallbackText = ""
                     fallbackFetchedAt = .distantPast
                     logText = ""
+                    fullLogText = ""
+                    logPage = 0
                 }) {
                     Label("Очистить", systemImage: "trash")
                         .font(.caption)
@@ -2696,9 +2708,16 @@ struct LogsView: View {
     }
 
     private func truncated(_ text: String) -> String {
-        guard text.count > maxDisplayChars else { return text }
-        let startIndex = text.index(text.endIndex, offsetBy: -maxDisplayChars)
-        return "… (truncated)\n" + String(text[startIndex...])
+        fullLogText = text
+        return pageText(text)
+    }
+
+    private func pageText(_ text: String) -> String {
+        let total = text.count
+        let page = min(logPage, max(0, (total - 1) / maxDisplayChars))
+        let end = text.index(text.endIndex, offsetBy: -min(total, page * maxDisplayChars))
+        let start = text.index(end, offsetBy: -min(total - page * maxDisplayChars, maxDisplayChars))
+        return String(text[start..<end])
     }
 
     /// Decide what URL to hand to the Share sheet. Default path: the
@@ -2716,7 +2735,7 @@ struct LogsView: View {
         // temp file so Share has something to attach.
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("vpn-export-oslog.log")
-        try? logText.write(to: tmp, atomically: true, encoding: .utf8)
+        try? (fullLogText.isEmpty ? logText : fullLogText).write(to: tmp, atomically: true, encoding: .utf8)
         return FileManager.default.fileExists(atPath: tmp.path) ? tmp : nil
     }
 }

@@ -11,7 +11,7 @@ enum SupportLogAPI {
         ] {
             value = value.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
         }
-        return String(value.suffix(128000))
+        return value
     }
 
     static func send(text: String, password: String, nonce: UUID) async throws -> String {
@@ -19,7 +19,7 @@ enum SupportLogAPI {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw failure("Журнал пока пуст") }
         var request = URLRequest(url: URL(string: "https://open-flux.ru/api/client/support-logs")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = 120
         request.setValue("Bearer " + password, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
