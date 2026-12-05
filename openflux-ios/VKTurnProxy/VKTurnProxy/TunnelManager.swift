@@ -935,7 +935,7 @@ class TunnelManager: ObservableObject {
             //      pre-bootstrap somehow didn't run (defensive; normally we
             //      always have seeded.address here).
             //   3. The VPS peerAddress as last-resort fallback.
-            let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
+            let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
             let savedTurnIP = shared?.string(forKey: "lastTurnServerIP") ?? ""
             // Parse host from seeded.address ("host:port" format).
             let seededHost: String = {
@@ -962,7 +962,7 @@ class TunnelManager: ObservableObject {
             // Set provider configuration
             let hotspotCompatibility = UserDefaults.standard.bool(forKey: HotspotCompatibility.preferenceKey)
             let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = "org.igoreshka7777.openflux.lab.tunnel"
+            proto.providerBundleIdentifier = "org.igoreshka7777.openflux.tunnel"
             proto.serverAddress = serverAddress
             let vkAttempt = UUID().uuidString
             proto.providerConfiguration = [
@@ -1611,7 +1611,7 @@ class TunnelManager: ObservableObject {
     ///     Group `vpn.log` from the main-app process. The original
     ///     comment for this method claimed main-app has no direct
     ///     access; that's incorrect — both targets have the
-    ///     `group.org.igoreshka7777.openflux.lab` App Group entitlement, and
+    ///     `group.org.igoreshka7777.openflux` App Group entitlement, and
     ///     `[AppDebug]` lines from TunnelManager have always worked
     ///     this way. This path is critical during PRE-BOOTSTRAP
     ///     captcha (extension not yet running, sendProviderMessage
@@ -2183,7 +2183,7 @@ class TunnelManager: ObservableObject {
                     // If the extension self-stopped due to a rejected VKAuth
                     // cookie, it wrote the reason to the App Group before
                     // cancelling — surface it (and clear it so it shows once).
-                    if let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab"),
+                    if let shared = UserDefaults(suiteName: "group.org.igoreshka7777.openflux"),
                        let ae = shared.string(forKey: "vkauth_error"), !ae.isEmpty {
                         self.errorMessage = "Сессия VK отклонена или истекла. Войдите заново в Настройках."
                         shared.removeObject(forKey: "vkauth_error")
@@ -2421,7 +2421,7 @@ class TunnelManager: ObservableObject {
         // below), or it is accepted and the reply never arrives. On a
         // third-party re-signed build the OS refuses the channel outright
         // ("process N is not entitled to establish IPC with plugins of type
-        // org.igoreshka7777.openflux.lab"), and every counter then sits at 0 while the
+        // org.igoreshka7777.openflux"), and every counter then sits at 0 while the
         // tunnel is genuinely up — which reads as "the VPN is broken" and is
         // what GitHub #7/#8 actually were. Time-based so both modes are caught.
         //
@@ -2767,7 +2767,7 @@ class TunnelManager: ObservableObject {
     /// Still NOT included in connection links: device identity, not deployment
     /// config, so two devices never collide on the server's WG-peer pool.
     private func wrapADeviceID() -> String {
-        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
+        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
         if let existing = suite?.string(forKey: "wrapADeviceID"), !existing.isEmpty {
             return existing
         }
@@ -2784,7 +2784,7 @@ class TunnelManager: ObservableObject {
     /// connect would work exactly once and then be DENIED:device_mismatch
     /// (user-caught 2026-09-06); this is WRAP-A's wrapADeviceID() for csqtt.
     private func csqttFallbackDeviceID() -> String {
-        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux.lab")
+        let suite = UserDefaults(suiteName: "group.org.igoreshka7777.openflux")
         if let existing = suite?.string(forKey: "csqttDeviceID"), !existing.isEmpty {
             return existing
         }

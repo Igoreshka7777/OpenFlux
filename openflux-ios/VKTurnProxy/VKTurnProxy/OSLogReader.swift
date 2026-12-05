@@ -38,7 +38,7 @@ enum OSLogReader {
     ///
     /// Subsystems queried: `com.vkturnproxy.tunnel` (extension Swift +
     /// extension Go via cgo bridge, plus the main app's brief Go
-    /// usage in pre-bootstrap captcha probe) and `org.igoreshka7777.openflux.lab`
+    /// usage in pre-bootstrap captcha probe) and `org.igoreshka7777.openflux`
     /// (main app Swift). The OR predicate matches entries from either.
     ///
     /// Returns "" on any error or if OSLogStore is unavailable.
@@ -49,7 +49,7 @@ enum OSLogReader {
             let predicate = NSPredicate(
                 format: "subsystem == %@ OR subsystem == %@",
                 "com.vkturnproxy.tunnel",
-                "org.igoreshka7777.openflux.lab"
+                "org.igoreshka7777.openflux"
             )
             let entries = try store.getEntries(at: position, matching: predicate)
 

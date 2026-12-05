@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 import os.log
 import UserNotifications
 
-private let captchaLog = OSLog(subsystem: "org.igoreshka7777.openflux.lab", category: "Captcha")
+private let captchaLog = OSLog(subsystem: "org.igoreshka7777.openflux", category: "Captcha")
 
 enum OpenFluxStyle {
     static let background = Color(red: 0.035, green: 0.035, blue: 0.04)
@@ -2614,7 +2614,7 @@ struct LogsView: View {
                 // really has. See AppEntitlements.swift for why this is the
                 // common case (GitHub #7, #8, #59).
                 reason = "App Group container unavailable to main app.\n"
-                       + AppEntitlements.appGroupDiagnosis(required: "group.org.igoreshka7777.openflux.lab")
+                       + AppEntitlements.appGroupDiagnosis(required: "group.org.igoreshka7777.openflux")
             } else if !status.currentExists && !status.archivedExists {
                 reason = "Log file doesn't exist yet at \(status.containerPath)/vpn.log (fresh install or container reset)"
             } else if status.currentBytes == 0 && status.archivedBytes <= 0 {
@@ -2628,7 +2628,7 @@ struct LogsView: View {
             // The extension's os_log entries can only reach us over the SAME
             // providerMessage channel the stats use. On a re-signed build the OS
             // refuses it ("process N is not entitled to establish IPC with
-            // plugins of type org.igoreshka7777.openflux.lab"), so this fallback then shows
+            // plugins of type org.igoreshka7777.openflux"), so this fallback then shows
             // main-app lines ONLY. Say so — otherwise the export looks like the
             // extension is silent, and the reader concludes the tunnel is dead
             // when it is running fine. (Verified 2026-07-25: the extension does
