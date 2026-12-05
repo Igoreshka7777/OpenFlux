@@ -2,7 +2,7 @@ name: OpenFlux iOS unsigned
 
 on:
   push:
-    branches: [codex/ios-direct-vk-release-517]
+    branches: [codex/fullscreen-logs-518]
     paths:
       - 'openflux-ios/**'
       - '.github/workflows/openflux-ios-unsigned.yml'

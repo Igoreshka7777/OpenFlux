@@ -56,12 +56,10 @@ struct LiquidSection: View {
 }
 
 struct LiquidJournalView: View {
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(spacing: 10) {
-            LiquidMiniOrb()
-            HStack { Text("Журнал приложения").font(.title2); Spacer(); OpenFluxSupportButton() }.padding(.horizontal, 20)
-            LogsView(tunnel: TunnelManager.shared, embedded: true)
-        }.foregroundColor(.white).background(OpenFluxBackdrop()).navigationBarHidden(false).navigationBarTitleDisplayMode(.inline)
+        LogsView(tunnel: TunnelManager.shared, onClose: { dismiss() })
+            .navigationBarHidden(true)
     }
 }
 

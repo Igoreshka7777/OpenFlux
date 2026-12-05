@@ -892,6 +892,7 @@ struct SettingsView: View {
     @State private var connectionLinkStatus = ""
     @State private var resolvingConnection = false
     @State private var showFullScreenSupport = false
+    @State private var showFullScreenLogs = false
 
     // 1-Click Connection Link import, PASTE PATH ONLY. Same flow as Full
     // Backup but with a separate state pair so a user juggling both never gets
@@ -1133,11 +1134,12 @@ struct SettingsView: View {
                         .font(.system(size: 17, weight: .semibold))
                 }
 
-                LogsView(tunnel: tunnel, embedded: true,
-                         onSupportTapped: { showFullScreenSupport = true })
-                    .frame(height: 430)
-                    .background(OpenFluxStyle.surface, in: RoundedRectangle(cornerRadius: 24))
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(OpenFluxStyle.border))
+                HStack(spacing: 12) {
+                    Button("Журнал VPN") { showFullScreenLogs = true }
+                        .padding(16).background(OpenFluxStyle.orange, in: RoundedRectangle(cornerRadius: 16))
+                    Button("Поддержка") { showFullScreenSupport = true }
+                }
+
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 36)
@@ -1148,6 +1150,9 @@ struct SettingsView: View {
         .dismissKeyboardOnDrag()
         .navigationTitle("Настройки")
         .navigationBarHidden(true)
+        .fullScreenCover(isPresented: $showFullScreenLogs) {
+            LogsView(tunnel: tunnel, onClose: { showFullScreenLogs = false })
+        }
         .fullScreenCover(isPresented: $showFullScreenSupport) {
             SupportChatView(password: store.activeServer.csqttPassword,
                             onClose: { showFullScreenSupport = false })
@@ -2375,6 +2380,11 @@ struct LogsView: View {
     @ObservedObject var tunnel: TunnelManager
     var embedded = false
     var onSupportTapped: (() -> Void)? = nil
+    var onClose: (() -> Void)? = nil
+    @State private var sendingLogs = false
+    @State private var logsSent = false
+    @State private var sendResult = ""
+    @State private var reportNonce = UUID()
     @State private var selectedSection = 0
     @State private var showSupportChat = false
     @State private var logText = ""
@@ -2402,6 +2412,12 @@ struct LogsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let onClose {
+                HStack {
+                    Button("Назад в настройки", action: onClose)
+                    Spacer()
+                }.padding(.horizontal, 24).padding(.top, 12)
+            }
             if !embedded {
                 HStack(spacing: 10) {
                     Circle().fill(OpenFluxStyle.accent).frame(width: 11, height: 11)
@@ -2411,7 +2427,7 @@ struct LogsView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 14)
-                Text("Журнал и поддержка")
+                Text("Журнал VPN")
                     .font(.system(size: 28, weight: .bold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24)
@@ -2440,6 +2456,21 @@ struct LogsView: View {
             .font(.system(size: 14, weight: .semibold))
             .padding(.horizontal, 24)
             .padding(.vertical, embedded ? 16 : 18)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Отправка в поддержку: Igoreshka7777@gmail.com").font(.caption).foregroundColor(OpenFluxStyle.muted)
+                Button(sendingLogs ? "Отправляем…" : logsSent ? "Журнал принят" : "Отправить логи") {
+                    sendingLogs = true
+                    let snapshot = logText
+                    Task { @MainActor in
+                        defer { sendingLogs = false }
+                        do {
+                            sendResult = try await SupportLogAPI.send(text: snapshot, password: ServerStore.shared.activeServer.csqttPassword, nonce: reportNonce)
+                            logsSent = true
+                        } catch { sendResult = error.localizedDescription }
+                    }
+                }.disabled(sendingLogs || logsSent)
+                if !sendResult.isEmpty { Text(sendResult).font(.caption).foregroundColor(OpenFluxStyle.muted) }
+            }.padding(.horizontal, 24).padding(.bottom, 12)
             LogTextView(text: logText, autoScroll: autoScroll)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(OpenFluxStyle.border))
